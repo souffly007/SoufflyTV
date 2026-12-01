@@ -160,7 +160,8 @@ private fun HistoryPage(state: AppState, source: Source, model: BrowserModel, mo
     val library = state.library
     // les séries plutôt que chaque épisode vu (la série s'ouvre sur l'épisode où l'on s'est arrêté)
     val entries = library.recents.filter {
-        it.sourceId == source.id && (model.sections.size == 1 || it.channel.type != ItemType.EPISODE)
+        it.sourceId == source.id && (model.sections.size == 1 || it.channel.type != ItemType.EPISODE) &&
+            !model.isHiddenAdult(it.channel)
     }
     val (_, firstFocus) = rememberPageFocus(model, entries.isEmpty())
 

@@ -57,6 +57,8 @@ class StalkerProvider(
     /** true : le portail a un module « series » ; false : séries mélangées à la VOD. */
     private var seriesModule: Boolean? = null
     private var allChannels: List<Channel>? = null
+    /** Chaînes d'une catégorie absente de get_all_channels (chargées à part, voir [loadGenre]). */
+    private val genreChannels = mutableMapOf<String, List<Channel>>()
     private val vodCache = HashMap<String, List<Channel>>()
     /** Fiches des films, remplies en lisant les listes (le portail y donne déjà tout). */
     private val movieInfos = HashMap<String, MovieInfo>()
@@ -214,7 +216,7 @@ class StalkerProvider(
     override suspend fun channels(section: Section, categoryId: String?): List<Channel> = when (section) {
         Section.LIVE -> {
             val list = loadAllChannels()
-            if (categoryId == null) list else list.filter { it.categoryId == categoryId }
+            if (categoryId == null) list else list.filter { it.categoryId == categoryId }.ifEmpty { loadGenre(categoryId) }
         }
         Section.MOVIES -> loadVod(categoryId ?: "*")
         Section.SERIES -> loadSeriesList(categoryId ?: "*")
@@ -236,6 +238,23 @@ class StalkerProvider(
             }.mapNotNull(::toChannel)
         }
         allChannels = list
+        return list
+    }
+
+    /**
+     * Beaucoup de portails retirent de get_all_channels les catégories « adultes » (censored) :
+     * leurs chaînes ne s'obtiennent qu'en demandant la catégorie elle-même, page par page.
+     */
+    private suspend fun loadGenre(genreId: String): List<Channel> {
+        genreChannels[genreId]?.let { return it }
+        val list = loadPaged(maxPages = 100) { page ->
+            listOf(
+                "type" to "itv", "action" to "get_ordered_list", "genre" to genreId,
+                "force_ch_link_check" to "", "fav" to "0", "sortby" to "number",
+                "hd" to "0", "p" to page.toString(),
+            )
+        }.mapNotNull(::toChannel).map { if (it.categoryId.isNullOrEmpty()) it.copy(categoryId = genreId) else it }
+        genreChannels[genreId] = list
         return list
     }
 

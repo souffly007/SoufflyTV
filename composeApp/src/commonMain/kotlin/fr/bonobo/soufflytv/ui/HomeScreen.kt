@@ -82,6 +82,7 @@ fun HomePage(state: AppState, source: Source, model: BrowserModel, modifier: Mod
         .map { withSeries(it.channel, knownSeries) }
         .distinctBy(::continueKey)
         .filter { (library.position("${source.id}|${it.id}") ?: 0L) > 30_000 }
+        .filterNot(model::isHiddenAdult)
         .take(20)
     // Carte choisie : la fiche de la série (sur le bon épisode) ou celle du film, comme dans l'Historique
     fun openContinue(index: Int) {
@@ -101,7 +102,7 @@ fun HomePage(state: AppState, source: Source, model: BrowserModel, modifier: Mod
     val liveRecents = library.customOf(source.id).applyTo(
         library.recents.filter { it.sourceId == source.id && it.channel.type == ItemType.LIVE }.map { it.channel },
         orderKey = null,
-    ).take(20)
+    ).filterNot(model::isHiddenAdult).take(20)
     val myList = library.favorites
         .filter { it.sourceId == source.id && it.channel.type in setOf(ItemType.MOVIE, ItemType.SERIES) }
         .map { it.channel }

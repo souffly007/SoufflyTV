@@ -309,6 +309,7 @@ class AppState {
                     lockSettings = current.lockSettings,
                     lockAccounts = current.lockAccounts,
                     textSize = current.textSize,
+                    theme = current.theme,
                     autoFrameRate = current.autoFrameRate,
                     autoLandscape = current.autoLandscape,
                     autoPip = current.autoPip,

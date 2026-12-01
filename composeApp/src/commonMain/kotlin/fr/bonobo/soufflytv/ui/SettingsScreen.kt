@@ -1,6 +1,10 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package fr.bonobo.soufflytv.ui
 
+import androidx.compose.foundation.layout.FlowRow
 import fr.bonobo.soufflytv.data.TextSize
+import fr.bonobo.soufflytv.data.AppTheme
 import fr.bonobo.soufflytv.Screen
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +76,7 @@ fun SettingsScreen(state: AppState) {
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BufferMode.entries.forEach { mode ->
                         Pill(mode.label, selected = settings.buffer == mode) {
                             state.settings.update { it.copy(buffer = mode) }
@@ -80,7 +84,7 @@ fun SettingsScreen(state: AppState) {
                     }
                 }
                 Text("Format d'image par défaut", color = Cm.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     AspectMode.entries.forEach { mode ->
                         Pill(mode.label, selected = settings.aspect == mode) {
                             state.settings.update { it.copy(aspect = mode) }
@@ -140,6 +144,24 @@ fun SettingsScreen(state: AppState) {
 
     }
     val affichage: @Composable () -> Unit = {
+                Text("Thème", color = Cm.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
+                Text(
+                    "Fond noir d'origine ou gris foncé, plus doux ; le cyan ne change pas",
+                    color = Cm.TextMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                FlowRow(
+                    Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppTheme.entries.forEach { theme ->
+                        Pill(theme.label, selected = settings.theme == theme) {
+                            state.settings.update { it.copy(theme = theme) }
+                        }
+                    }
+                }
                 Text("Taille du texte", color = Cm.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
                 Text(
                     "Pour une petite TV ou une TV vue de loin : tous les textes de SoufflyTV grandissent ou rapetissent",
@@ -147,9 +169,10 @@ fun SettingsScreen(state: AppState) {
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(14.dp),
+                FlowRow(
+                    Modifier.padding(14.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TextSize.entries.forEach { size ->
                         Pill(size.label, selected = settings.textSize == size) {
@@ -169,7 +192,7 @@ fun SettingsScreen(state: AppState) {
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
-                Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FocusColor.entries.forEach { color ->
                         Pill(color.label, selected = settings.focusColor == color) {
                             state.settings.update { it.copy(focusColor = color) }
@@ -350,7 +373,11 @@ private fun DnsSection(state: AppState) {
         fontSize = 12.sp,
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
     )
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(
+        Modifier.padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         DnsMode.entries.forEach { mode ->
             Pill(mode.label, selected = settings.dns == mode) {
                 state.settings.update { it.copy(dns = mode) }
@@ -474,9 +501,10 @@ private fun HiddenChannels(state: AppState, sourceId: String) {
         fontSize = 14.sp,
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
     )
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+    FlowRow(
+        Modifier.padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (hidden.size > 1) {
             Pill("Tout réafficher", selected = true) { state.library.showChannels(sourceId, hidden.keys) }
@@ -544,7 +572,7 @@ private fun GuideSettingsSection(state: AppState) {
         fontSize = 12.sp,
         modifier = Modifier.padding(horizontal = 14.dp),
     )
-    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(6, 12, 24).forEach { hours ->
             Pill("Toutes les $hours h", selected = settings.epgRefreshHours == hours) {
                 state.settings.update { it.copy(epgRefreshHours = hours) }
@@ -568,7 +596,7 @@ private fun GuideSettingsSection(state: AppState) {
         fontSize = 12.sp,
         modifier = Modifier.padding(horizontal = 14.dp),
     )
-    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(1, 2, 5, 10).forEach { minutes ->
             Pill("$minutes min avant", selected = settings.reminderMinutes == minutes) {
                 state.settings.update { it.copy(reminderMinutes = minutes) }

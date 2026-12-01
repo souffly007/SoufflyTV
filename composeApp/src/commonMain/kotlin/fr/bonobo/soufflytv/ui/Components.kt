@@ -200,7 +200,15 @@ fun Pill(text: String, selected: Boolean, onClick: () -> Unit) {
             .tvClickable(selected = selected, shape = shape, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Text(text, color = if (selected) Cm.Cyan else Cm.TextMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        // Jamais coupé lettre par lettre : la rangée passe plutôt à la ligne
+        Text(
+            text,
+            color = if (selected) Cm.Cyan else Cm.TextMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

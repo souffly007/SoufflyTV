@@ -52,6 +52,8 @@ data class Settings(
     val lockAccounts: Boolean = true,
     /** Taille du texte de toute l'interface. */
     val textSize: TextSize = TextSize.NORMAL,
+    /** Thème : noir (CyanogenMod) ou gris foncé. */
+    val theme: AppTheme = AppTheme.BLACK,
     /** Guide TV : décalage horaire (minutes, ±) et fréquence de mise à jour (heures). */
     val epgOffsetMinutes: Int = 0,
     val epgRefreshHours: Int = 6,
@@ -67,8 +69,20 @@ enum class TextSize(val label: String, val scale: Float) {
     XLARGE("Très grande", 1.3f),
 }
 
-/** Applique les réglages lus par le reste de l'appli hors de l'interface (DNS, guide TV). */
+/** Thème de l'interface : noir profond (CyanogenMod) ou gris foncé (anthracite). */
+enum class AppTheme(val label: String) {
+    BLACK("Noir"),
+    GREY("Gris foncé"),
+}
+
+/** Thème en cours, lu par la palette [fr.bonobo.soufflytv.ui.theme.Cm] (tout l'écran se redessine au changement). */
+object ThemePrefs {
+    var theme by mutableStateOf(AppTheme.BLACK)
+}
+
+/** Applique les réglages lus par le reste de l'appli hors de l'interface (DNS, guide TV, thème). */
 private fun applyGlobals(s: Settings) {
+    ThemePrefs.theme = s.theme
     applyDnsMode(s.dns)
     EpgPrefs.offsetMs = s.epgOffsetMinutes * 60_000L
     EpgPrefs.refreshMs = s.epgRefreshHours.coerceIn(1, 48) * HOUR_MS

@@ -83,6 +83,26 @@ class BrowserModel(
     private var providerCategories by mutableStateOf<List<Category>>(emptyList())
     private var adultIds: Set<String> = emptySet()
 
+    /** Catégories adultes vues dans toutes les rubriques : « RUBRIQUE|id » (pour l'accueil et l'historique). */
+    private val knownAdult = mutableSetOf<String>()
+
+    private fun rememberAdult(target: Section, list: List<Category>) {
+        list.forEach { if (isAdultCategory(it.name)) knownAdult += "${target.name}|${it.id}" }
+    }
+
+    /**
+     * Contenu adulte alors que les contenus adultes sont cachés (réglage ou contrôle parental) :
+     * à retirer aussi de l'accueil (« Chaînes récentes », « Continuer à regarder ») et de l'Historique.
+     */
+    fun isHiddenAdult(channel: Channel): Boolean {
+        if (!adultHidden()) return false
+        // chaîne au nom explicite (« XXX », « +18 »…), même si sa catégorie n'est pas encore chargée
+        if (channel.type == ItemType.LIVE && isAdultCategory(channel.name)) return true
+        val category = channel.categoryId ?: channel.parentSeries?.categoryId ?: return false
+        val target = sections.firstOrNull { channel.type in it.types } ?: return false
+        return "${target.name}|$category" in knownAdult
+    }
+
     var loadedOnce by mutableStateOf(false)
         private set
     var selected by mutableStateOf<Category?>(null)
@@ -551,6 +571,7 @@ class BrowserModel(
     /** Groupes d'une rubrique, filtres (adulte, masquées) appliqués, quelle que soit la rubrique affichée. */
     suspend fun groupsFor(target: Section): List<Category> {
         val list = provider.categories(target)
+        rememberAdult(target, list)
         val hidden = library.hiddenIds(sourceId, target)
         val hideAdult = adultHidden()
         return specialCategories(target) + custom().applyToCategories(
@@ -660,6 +681,7 @@ class BrowserModel(
             try {
                 val list = provider.categories(section)
                 adultIds = list.filter { isAdultCategory(it.name) }.map { it.id }.toSet()
+                rememberAdult(section, list)
                 providerCategories = list
                 loadedOnce = true
                 if (wide) select(categories.first { it.id == ALL_CATEGORIES })
