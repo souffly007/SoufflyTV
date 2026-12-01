@@ -7,6 +7,7 @@ import fr.bonobo.soufflytv.data.ReminderStore
 import fr.bonobo.soufflytv.data.Reminder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import fr.bonobo.soufflytv.data.AccountBackup
@@ -14,16 +15,26 @@ import fr.bonobo.soufflytv.data.AccountBackupCodec
 import fr.bonobo.soufflytv.data.EpgCache
 import fr.bonobo.soufflytv.data.IptvProvider
 import fr.bonobo.soufflytv.data.LibraryStore
+import fr.bonobo.soufflytv.data.MergedProvider
+import fr.bonobo.soufflytv.data.PlexPin
+import fr.bonobo.soufflytv.data.PlexServerChoice
 import fr.bonobo.soufflytv.data.SettingsStore
 import fr.bonobo.soufflytv.data.SourceRepository
 import fr.bonobo.soufflytv.data.createHttpClient
 import fr.bonobo.soufflytv.data.createProvider
+import fr.bonobo.soufflytv.data.discoverPlexServers
 import fr.bonobo.soufflytv.data.normalizeUrl
+import fr.bonobo.soufflytv.data.pollPlexPin
+import fr.bonobo.soufflytv.data.requestPlexPin
+import fr.bonobo.soufflytv.data.toUserMessage
+import fr.bonobo.soufflytv.model.ALL_SOURCES_ID
 import fr.bonobo.soufflytv.model.Channel
 import fr.bonobo.soufflytv.model.ItemType
+import fr.bonobo.soufflytv.model.Season
 import fr.bonobo.soufflytv.model.Section
 import fr.bonobo.soufflytv.model.Source
 import fr.bonobo.soufflytv.platform.deleteAppFile
+import fr.bonobo.soufflytv.platform.downloadStreamToFile
 import fr.bonobo.soufflytv.platform.nowMillis
 import fr.bonobo.soufflytv.platform.readAppFile
 import fr.bonobo.soufflytv.platform.writeAppFile
@@ -31,12 +42,21 @@ import fr.bonobo.soufflytv.ui.BrowserModel
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** État d'un téléchargement local sur PC (film ou épisode). */
+sealed interface DownloadState {
+    data class Running(val downloadedBytes: Long, val totalBytes: Long) : DownloadState
+    data class Done(val path: String) : DownloadState
+    data class Failed(val message: String) : DownloadState
+}
 
 /** Restauration : comptes ajoutés / mis à jour, et [full] si favoris, historique et réglages ont suivi. */
 data class ImportSummary(val added: Int, val updated: Int, val full: Boolean = false)
@@ -221,15 +241,36 @@ class AppState {
     fun play(source: Source, channels: List<Channel>, index: Int) =
         navigate(Screen.Player(source, channels, index))
 
-    fun sourceById(id: String): Source? = sources.value.firstOrNull { it.id == id }
+    fun mergedSource(): Source.Merged = Source.Merged(count = sources.value.size)
+
+    fun openAllSources() = open(mergedSource())
+
+    fun sourceById(id: String): Source? =
+        if (id == ALL_SOURCES_ID && sources.value.size >= 2) mergedSource()
+        else sources.value.firstOrNull { it.id == id }
 
     // ---------- Sources ----------
 
+    private var mergedSnapshot: List<Source> = emptyList()
+
     fun provider(source: Source): IptvProvider {
+        if (source is Source.Merged) {
+            val current = sources.value
+            providers[ALL_SOURCES_ID]?.let { (_, provider) ->
+                if (mergedSnapshot == current) return provider
+            }
+            val merged = MergedProvider(current.map { it to provider(it) })
+            mergedSnapshot = current
+            providers[ALL_SOURCES_ID] = source to merged
+            browsers.remove(ALL_SOURCES_ID)
+            return merged
+        }
         providers[source.id]?.let { (cached, provider) -> if (cached == source) return provider }
         val provider = createProvider(source, http)
         providers[source.id] = source to provider
         browsers.remove(source.id)
+        providers.remove(ALL_SOURCES_ID)
+        browsers.remove(ALL_SOURCES_ID)
         return provider
     }
 
@@ -241,16 +282,111 @@ class AppState {
     /** Teste une source avant enregistrement ; garde la connexion pour éviter un second téléchargement. */
     suspend fun testSource(source: Source): String {
         val provider = provider(source)
-        val section = provider.sections.first()
-        val categories = provider.categories(section)
-        return if (source is Source.M3u) {
-            "Connexion réussie · ${provider.channels(section, null).size} chaînes, ${categories.size} catégories"
-        } else {
-            "Connexion réussie · ${categories.size} catégories"
+        return when (source) {
+            is Source.M3u -> {
+                val section = provider.sections.first()
+                val categories = provider.categories(section)
+                "Connexion réussie · ${provider.channels(section, null).size} chaînes, ${categories.size} catégories"
+            }
+            is Source.Plex -> {
+                val movies = provider.categories(Section.MOVIES).size
+                val series = provider.categories(Section.SERIES).size
+                "Connexion réussie · ${movies + series} bibliothèque(s) ($movies films, $series séries)"
+            }
+            else -> {
+                val section = provider.sections.first()
+                val categories = provider.categories(section)
+                "Connexion réussie · ${categories.size} catégories"
+            }
+        }
+    }
+
+    // ---------- Connexion Plex (code PIN + découverte) ----------
+
+    suspend fun requestPlexPin(clientId: String): PlexPin = requestPlexPin(http, clientId)
+
+    suspend fun pollPlexPin(pin: PlexPin): String? = pollPlexPin(http, pin)
+
+    suspend fun discoverPlexServers(token: String, clientId: String): List<PlexServerChoice> =
+        discoverPlexServers(http, token, clientId)
+
+    /** Envoie l'avancement de lecture au serveur (ex. Plex timeline/scrobble) sans bloquer l'interface. */
+    fun reportPlaybackProgress(source: Source, channel: Channel, positionMs: Long, durationMs: Long, playbackState: String) {
+        if (durationMs <= 0) return
+        val provider = provider(source)
+        scope.launch { provider.reportProgress(channel, positionMs, durationMs, playbackState) }
+    }
+
+    // ---------- Téléchargements locaux (PC / Windows) ----------
+
+    /** Clé « sourceId|channelId » → état du téléchargement. */
+    val downloads = mutableStateMapOf<String, DownloadState>()
+    private val downloadJobs = HashMap<String, Job>()
+
+    fun downloadKey(sourceId: String, channelId: String): String = "$sourceId|$channelId"
+
+    fun startDownload(source: Source, channel: Channel, subFolder: String, baseName: String = channel.name) {
+        val key = downloadKey(source.id, channel.id)
+        if (downloadJobs[key]?.isActive == true) return
+        downloads[key] = DownloadState.Running(0L, -1L)
+        downloadJobs[key] = scope.launch {
+            try {
+                val req = provider(source).resolve(channel)
+                val path = downloadStreamToFile(req.url, req.headers, subFolder, baseName) { dl, total ->
+                    scope.launch { downloads[key] = DownloadState.Running(dl, total) }
+                }
+                downloads[key] = DownloadState.Done(path)
+            } catch (e: CancellationException) {
+                downloads.remove(key)
+                throw e
+            } catch (e: Throwable) {
+                downloads[key] = DownloadState.Failed(e.toUserMessage())
+            } finally {
+                downloadJobs.remove(key)
+            }
+        }
+    }
+
+    fun cancelDownload(sourceId: String, channelId: String) {
+        val key = downloadKey(sourceId, channelId)
+        downloadJobs.remove(key)?.cancel()
+        downloads.remove(key)
+    }
+
+    /** Télécharge tous les épisodes d'une saison les uns après les autres. */
+    fun downloadSeason(source: Source, seriesName: String, season: Season) {
+        val seasonFolder = "Séries/$seriesName/Saison ${season.number.toString().padStart(2, '0')}"
+        scope.launch {
+            for (episode in season.episodes) {
+                val key = downloadKey(source.id, episode.id)
+                if (downloads[key] is DownloadState.Done || downloadJobs[key]?.isActive == true) continue
+                startDownload(source, episode, seasonFolder, episode.name)
+                downloadJobs[key]?.join()
+            }
+        }
+    }
+
+    /** Résout l'URL directe d'un film ou d'un épisode (pour la copier dans le presse-papiers). */
+    suspend fun resolveStreamUrl(source: Source, channel: Channel): String =
+        provider(source).resolve(channel).url
+
+    /** Résout toutes les URLs d'une saison (une par ligne). */
+    suspend fun resolveSeasonUrls(source: Source, season: Season): List<String> {
+        val prov = provider(source)
+        return season.episodes.mapNotNull { ep ->
+            try {
+                prov.resolve(ep).url
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     fun saveSource(source: Source) {
+        providers.remove(ALL_SOURCES_ID)
+        browsers.remove(ALL_SOURCES_ID)
         scope.launch { repository.save(source) }
         back()
     }
@@ -258,6 +394,8 @@ class AppState {
     fun deleteSource(source: Source) {
         providers.remove(source.id)
         browsers.remove(source.id)
+        providers.remove(ALL_SOURCES_ID)
+        browsers.remove(ALL_SOURCES_ID)
         library.removeSource(source.id)
         scope.launch {
             repository.remove(source.id)

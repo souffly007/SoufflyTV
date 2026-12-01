@@ -3,6 +3,8 @@ package fr.bonobo.soufflytv.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+const val ALL_SOURCES_ID = "__all_sources__"
+
 /**
  * Une source ajoutée par l'utilisateur.
  * SoufflyTV n'embarque aucune source : la liste est vide au premier lancement.
@@ -49,6 +51,26 @@ sealed class Source {
         val deviceId2: String? = null,
         val signature: String? = null,
     ) : Source()
+
+    @Serializable
+    @SerialName("plex")
+    data class Plex(
+        override val id: String,
+        override val name: String,
+        val server: String,
+        val token: String,
+        /** Identifiant client stable envoyé dans X-Plex-Client-Identifier. */
+        val clientId: String = "soufflytv",
+    ) : Source()
+
+    /** Vue virtuelle regroupant toutes les sources (jamais enregistrée dans sources.json). */
+    @Serializable
+    @SerialName("merged")
+    data class Merged(
+        override val id: String = ALL_SOURCES_ID,
+        override val name: String = "Toutes les sources",
+        val count: Int = 0,
+    ) : Source()
 }
 
 enum class ItemType {
@@ -63,7 +85,7 @@ enum class Section(val label: String, val types: Set<ItemType>) {
     SERIES("Séries", setOf(ItemType.SERIES, ItemType.EPISODE)),
 }
 
-data class Category(val id: String, val name: String)
+data class Category(val id: String, val name: String, val sourceName: String? = null)
 
 @Serializable
 data class Channel(
