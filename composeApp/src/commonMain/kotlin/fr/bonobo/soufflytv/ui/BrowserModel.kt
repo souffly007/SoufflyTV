@@ -16,6 +16,12 @@ import fr.bonobo.soufflytv.data.IptvProvider
 import fr.bonobo.soufflytv.data.LibraryEntry
 import fr.bonobo.soufflytv.data.LibraryStore
 import fr.bonobo.soufflytv.data.SettingsStore
+import fr.bonobo.soufflytv.data.SourceCustom
+import fr.bonobo.soufflytv.data.applyTo
+import fr.bonobo.soufflytv.data.applyToCategories
+import fr.bonobo.soufflytv.data.categoryNameKey
+import fr.bonobo.soufflytv.data.categoryOrderKey
+import fr.bonobo.soufflytv.data.channelOrderKey
 import fr.bonobo.soufflytv.data.isAdultCategory
 import fr.bonobo.soufflytv.data.toUserMessage
 import fr.bonobo.soufflytv.model.Category
@@ -372,9 +378,12 @@ class BrowserModel(
                 Section.SERIES -> "Toutes les séries"
             }
             val hiddenIds = library.hiddenIds(sourceId, section)
-            val list = providerCategories.filterNot {
-                (settings.value.hideAdult && it.id in adultIds) || it.id in hiddenIds
-            }
+            val list = custom().applyToCategories(
+                section,
+                providerCategories.filterNot {
+                    (settings.value.hideAdult && it.id in adultIds) || it.id in hiddenIds
+                },
+            )
             val nowOn = if (section == Section.LIVE && provider.hasLocalEpg) listOf(Category(NOW_ON, "En ce moment")) else emptyList()
             return nowOn + listOf(Category(FAVORITES, "Favoris"), Category(RECENTS, "Historique"), Category(ALL_CATEGORIES, all)) + list
         }
@@ -493,11 +502,13 @@ class BrowserModel(
 
     /** Liste affichée : favoris / récents de cette rubrique, ou contenu de la catégorie, filtrés. */
     fun visibleChannels(): List<Channel> {
-        val base = when (selected?.id) {
+        val raw = when (selected?.id) {
             FAVORITES -> fromLibrary(library.favorites, section)
             RECENTS -> fromLibrary(library.recents, section, history = true)
             else -> channels
         }
+        // Personnalisation : chaînes masquées, noms, numéros et ordre choisis
+        val base = custom().applyTo(raw, selected?.let { orderKey(section, it.id) })
         // Favoris et récents : toujours affichés ; ailleurs, on retire les catégories masquées
         val special = selected?.id == FAVORITES || selected?.id == RECENTS
         val hiddenIds = if (special) emptySet() else library.hiddenIds(sourceId, section)
@@ -542,14 +553,18 @@ class BrowserModel(
         val list = provider.categories(target)
         val hidden = library.hiddenIds(sourceId, target)
         val hideAdult = adultHidden()
-        return specialCategories(target) + list.filterNot { (hideAdult && isAdultCategory(it.name)) || it.id in hidden }
+        return specialCategories(target) + custom().applyToCategories(
+            target,
+            list.filterNot { (hideAdult && isAdultCategory(it.name)) || it.id in hidden },
+        )
     }
 
     /** Chaînes d'un groupe pour la liste du lecteur, sans changer ce qu'affiche l'écran des catégories. */
     suspend fun channelsFor(target: Section, category: Category): List<Channel> {
-        if (category.id == FAVORITES) return fromLibrary(library.favorites, target)
-        if (category.id == RECENTS) return fromLibrary(library.recents, target, history = true)
-        val base = provider.channels(target, category.id.takeUnless { it == ALL_CATEGORIES })
+        val orderKey = orderKey(target, category.id)
+        if (category.id == FAVORITES) return custom().applyTo(fromLibrary(library.favorites, target), orderKey)
+        if (category.id == RECENTS) return custom().applyTo(fromLibrary(library.recents, target, history = true), null)
+        val base = custom().applyTo(provider.channels(target, category.id.takeUnless { it == ALL_CATEGORIES }), orderKey)
         val all = provider.categories(target)
         val adult = if (adultHidden()) all.filter { isAdultCategory(it.name) }.map { it.id }.toSet() else emptySet()
         val hidden = library.hiddenIds(sourceId, target)
@@ -586,6 +601,52 @@ class BrowserModel(
     }
 
     fun isFavorite(channel: Channel): Boolean = library.isFavorite(sourceId, channel.id)
+
+    // ---------- Personnalisation des listes ----------
+
+    private fun custom(): SourceCustom = library.customOf(sourceId)
+
+    /** Clé de l'ordre choisi d'une liste (pas d'ordre pour l'Historique ni « En ce moment »). */
+    private fun orderKey(target: Section, categoryId: String): String? =
+        if (categoryId == RECENTS || categoryId == NOW_ON) null else channelOrderKey(target, categoryId)
+
+    /** La liste affichée peut être réordonnée (pas pendant une recherche, ni dans l'Historique). */
+    fun canReorder(): Boolean {
+        val id = selected?.id ?: return false
+        return query.isBlank() && id != RECENTS && id != NOW_ON
+    }
+
+    /** Nouvel ordre de la liste affichée (toutes ses chaînes visibles, dans l'ordre voulu). */
+    fun saveChannelOrder(ids: List<String>) {
+        val key = selected?.let { orderKey(section, it.id) } ?: return
+        library.setOrder(sourceId, key, ids)
+    }
+
+    fun isRenamed(channel: Channel): Boolean = channel.id in custom().names
+
+    fun hasCustomNumber(channel: Channel): Boolean = channel.id in custom().numbers
+
+    fun renameChannel(channel: Channel, name: String?) = library.renameChannel(sourceId, channel.id, name)
+
+    fun setChannelNumber(channel: Channel, number: Int?) = library.setChannelNumber(sourceId, channel.id, number)
+
+    fun hideChannel(channel: Channel) = library.hideChannel(sourceId, channel)
+
+    /** Catégorie du fournisseur (pas Favoris, Historique, « Toutes » ni « En ce moment »). */
+    fun isEditableCategory(category: Category): Boolean =
+        !isSpecialCategory(category.id) && category.id != NOW_ON
+
+    fun isCategoryRenamed(category: Category): Boolean = categoryNameKey(section, category.id) in custom().categoryNames
+
+    fun renameCategory(category: Category, name: String?) = library.renameCategory(sourceId, section, category.id, name)
+
+    fun hideCategory(category: Category) {
+        library.setHidden(sourceId, section, listOf(category.id), hide = true)
+        if (selected?.id == category.id) select(categories.first { it.id == ALL_CATEGORIES })
+    }
+
+    /** Nouvel ordre des catégories du fournisseur dans la rubrique affichée. */
+    fun saveCategoryOrder(ids: List<String>) = library.setOrder(sourceId, categoryOrderKey(section), ids)
 
     fun toggleFavorite(channel: Channel) = library.toggleFavorite(sourceId, channel)
 

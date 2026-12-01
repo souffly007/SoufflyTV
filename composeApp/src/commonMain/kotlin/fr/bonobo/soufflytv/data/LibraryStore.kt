@@ -38,6 +38,8 @@ data class LibraryFile(
     val watched: List<String> = emptyList(),
     /** Dernière fois qu'un film/épisode a été regardé (reprise d'une série) : "sourceId|channelId" → date. */
     val lastPlayed: Map<String, Long> = emptyMap(),
+    /** Personnalisation des listes, par compte : sourceId → noms, numéros, chaînes masquées, ordre. */
+    val custom: Map<String, SourceCustom> = emptyMap(),
 )
 
 /** Favoris, dernières chaînes regardées, positions de reprise et catégories masquées (library.json). */
@@ -62,6 +64,10 @@ class LibraryStore(private val scope: CoroutineScope) {
     var watched by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Personnalisation des listes, par compte (noms, numéros, chaînes masquées, ordre). */
+    var custom by mutableStateOf<Map<String, SourceCustom>>(emptyMap())
+        private set
+
     /** Change à chaque enregistrement de progression : les écrans qui la lisent se mettent à jour. */
     private var progressVersion by mutableIntStateOf(0)
     private var saveJob: Job? = null
@@ -77,6 +83,7 @@ class LibraryStore(private val scope: CoroutineScope) {
             durations.putAll(data.durations)
             watched = data.watched.toSet()
             lastPlayed.putAll(data.lastPlayed)
+            custom = data.custom
         } catch (e: Exception) {
             // bibliothèque illisible : on repart de zéro sans bloquer l'app
         }
@@ -165,6 +172,48 @@ class LibraryStore(private val scope: CoroutineScope) {
         scheduleSave()
     }
 
+    // ---------- Personnalisation des listes ----------
+
+    fun customOf(sourceId: String): SourceCustom = custom[sourceId] ?: EMPTY_CUSTOM
+
+    private fun updateCustom(sourceId: String, change: (SourceCustom) -> SourceCustom) {
+        val updated = change(customOf(sourceId))
+        custom = if (updated.isEmpty) custom - sourceId else custom + (sourceId to updated)
+        scheduleSave()
+    }
+
+    /** Nouveau nom d'une chaîne ; vide ou null = nom d'origine. */
+    fun renameChannel(sourceId: String, channelId: String, name: String?) = updateCustom(sourceId) { c ->
+        val clean = name?.trim()?.takeIf { it.isNotEmpty() }
+        c.copy(names = if (clean == null) c.names - channelId else c.names + (channelId to clean))
+    }
+
+    /** Numéro choisi pour une chaîne ; null = numéro d'origine. */
+    fun setChannelNumber(sourceId: String, channelId: String, number: Int?) = updateCustom(sourceId) { c ->
+        c.copy(numbers = if (number == null || number <= 0) c.numbers - channelId else c.numbers + (channelId to number))
+    }
+
+    fun hideChannel(sourceId: String, channel: Channel) = updateCustom(sourceId) { c ->
+        c.copy(hidden = c.hidden + (channel.id to channel.name))
+    }
+
+    /** Réaffiche des chaînes masquées. */
+    fun showChannels(sourceId: String, channelIds: Collection<String>) = updateCustom(sourceId) { c ->
+        c.copy(hidden = c.hidden - channelIds.toSet())
+    }
+
+    /** Ordre choisi pour une liste (clé : [channelOrderKey] ou [categoryOrderKey]) ; vide = ordre d'origine. */
+    fun setOrder(sourceId: String, key: String, ids: List<String>) = updateCustom(sourceId) { c ->
+        c.copy(order = if (ids.isEmpty()) c.order - key else c.order + (key to ids))
+    }
+
+    /** Nouveau nom d'une catégorie ; vide ou null = nom d'origine. */
+    fun renameCategory(sourceId: String, section: Section, categoryId: String, name: String?) = updateCustom(sourceId) { c ->
+        val key = categoryNameKey(section, categoryId)
+        val clean = name?.trim()?.takeIf { it.isNotEmpty() }
+        c.copy(categoryNames = if (clean == null) c.categoryNames - key else c.categoryNames + (key to clean))
+    }
+
     fun clearHistory() {
         recents = emptyList()
         positions.clear()
@@ -183,6 +232,7 @@ class LibraryStore(private val scope: CoroutineScope) {
         lastPlayed.keys.removeAll { it.startsWith("$sourceId|") }
         watched = watched.filterNot { it.startsWith("$sourceId|") }.toSet()
         hidden = hidden.filterNot { it.startsWith("$sourceId|") }.toSet()
+        custom = custom - sourceId
         scheduleSave()
     }
 
@@ -195,6 +245,7 @@ class LibraryStore(private val scope: CoroutineScope) {
         durations = durations.toMap(),
         watched = watched.toList(),
         lastPlayed = lastPlayed.toMap(),
+        custom = custom,
     )
 
     /**
@@ -217,6 +268,15 @@ class LibraryStore(private val scope: CoroutineScope) {
         other.durations.forEach { (key, duration) -> durations.getOrPut(key) { duration } }
         watched = watched + other.watched
         hidden = hidden + other.hidden
+        custom = (custom.keys + other.custom.keys).associateWith { id ->
+            val mine = custom[id]
+            val theirs = other.custom[id]
+            when {
+                mine == null -> theirs!!
+                theirs == null -> mine
+                else -> mine.mergedWith(theirs)
+            }
+        }
         progressVersion++
         scheduleSave()
     }
@@ -232,5 +292,6 @@ class LibraryStore(private val scope: CoroutineScope) {
     private companion object {
         const val FILE = "library.json"
         const val MAX_RECENTS = 60
+        val EMPTY_CUSTOM = SourceCustom()
     }
 }

@@ -62,6 +62,8 @@ import fr.bonobo.soufflytv.AppState
 import fr.bonobo.soufflytv.Screen
 import androidx.compose.material3.TextButton
 import fr.bonobo.soufflytv.data.detail
+import fr.bonobo.soufflytv.data.moved
+import fr.bonobo.soufflytv.model.Category
 import fr.bonobo.soufflytv.data.kindLabel
 import fr.bonobo.soufflytv.data.movieMetaLine
 import fr.bonobo.soufflytv.data.ratingValue
@@ -440,6 +442,51 @@ private fun CategoryPane(model: BrowserModel, modifier: Modifier) {
     val keyNavigation = remoteNavigation()
     var paneFocused by remember { mutableStateOf(false) }
 
+    // Personnalisation : menu d'une catégorie (appui long / Menu) et mode « déplacer »
+    var menuFor by remember { mutableStateOf<Pair<Category, Boolean>?>(null) }
+    var movingId by remember { mutableStateOf<String?>(null) }
+    var moveList by remember { mutableStateOf<List<Category>>(emptyList()) }
+    val moveFocus = remember { FocusRequester() }
+    LaunchedEffect(model.section) { movingId = null }
+    val shownCategories = if (movingId != null) moveList else model.categories
+
+    fun focusMoved(index: Int) {
+        scope.launch {
+            val item = index + 1 // ligne 0 : en-tête
+            val visible = listState.layoutInfo.visibleItemsInfo
+            val firstVisible = visible.firstOrNull()?.index ?: 0
+            val lastVisible = visible.lastOrNull()?.index ?: 0
+            if (item <= firstVisible) listState.scrollToItem((item - 1).coerceAtLeast(0))
+            else if (item >= lastVisible) listState.scrollToItem(firstVisible + 1)
+            withFrameNanos { }
+            runCatching { moveFocus.requestFocus() }
+        }
+    }
+
+    fun startMove(category: Category) {
+        moveList = model.categories
+        movingId = category.id
+        focusMoved(moveList.indexOfFirst { it.id == category.id })
+    }
+
+    fun moveBy(delta: Int) {
+        val from = moveList.indexOfFirst { it.id == movingId }
+        val to = from + delta
+        // Favoris, Historique, « Toutes » restent en tête
+        if (from < 0 || to !in moveList.indices || !model.isEditableCategory(moveList[to])) return
+        moveList = moveList.moved(from, to)
+        model.saveCategoryOrder(moveList.filter { model.isEditableCategory(it) }.map { it.id })
+        focusMoved(to)
+    }
+
+    menuFor?.let { (category, heldOk) ->
+        CategoryEditMenu(
+            model, category, heldOk,
+            onDismiss = { menuFor = null },
+            onMove = { startMove(category) },
+        )
+    }
+
     LazyColumn(
         modifier.onFocusChanged { state ->
             val entering = state.hasFocus && !paneFocused
@@ -456,23 +503,31 @@ private fun CategoryPane(model: BrowserModel, modifier: Modifier) {
                     runCatching { selectedFocus.requestFocus() }
                 }
             }
-        }.onPreviewKeyEvent { event ->
-            event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
-                model.enterPosters?.invoke() == true
-        },
+        }.moveKeys(movingId != null, ::moveBy) { movingId = null }
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
+                    model.enterPosters?.invoke() == true
+            },
         state = listState,
         contentPadding = PaddingValues(8.dp),
     ) {
         item {
-            Text(
-                "CATÉGORIES · ${model.providerCategoryCount.coerceAtLeast(0)}",
-                style = MonoLabel,
-                color = Cm.TextMuted,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            if (movingId != null) {
+                MoveHint(Modifier.padding(vertical = 4.dp))
+            } else {
+                Text(
+                    "CATÉGORIES · ${model.providerCategoryCount.coerceAtLeast(0)}",
+                    style = MonoLabel,
+                    color = Cm.TextMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
-        items(model.categories) { category ->
+        items(shownCategories) { category ->
             val selected = category.id == model.selected?.id
+            val moving = category.id == movingId
+            val editable = model.isEditableCategory(category)
+            val openMenu: (Boolean) -> Unit = { heldOk -> if (editable && movingId == null) menuFor = category to heldOk }
             val icon = when {
                 category.id == FAVORITES -> AppIcons.Star
                 category.id == RECENTS -> AppIcons.History
@@ -489,7 +544,23 @@ private fun CategoryPane(model: BrowserModel, modifier: Modifier) {
                             Modifier.focusRequester(selectedFocus).onFocusChanged { selectedFocused = it.isFocused }
                         } else Modifier
                     )
-                    .tvClickable(selected = selected) { model.select(category) }
+                    .then(
+                        if (moving) {
+                            Modifier.focusRequester(moveFocus).border(2.dp, Cm.Cyan, RoundedCornerShape(10.dp))
+                        } else Modifier
+                    )
+                    .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Menu && editable) {
+                            if (event.type == KeyEventType.KeyUp) openMenu(false)
+                            true
+                        } else false
+                    }
+                    .tvClickable(
+                        selected = selected,
+                        onLongClick = if (editable) ({ openMenu(keyNavigation) }) else null,
+                    ) {
+                        if (movingId != null) movingId = null else model.select(category)
+                    }
                     .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -509,7 +580,9 @@ private fun CategoryPane(model: BrowserModel, modifier: Modifier) {
                     fontWeight = if (selected || icon != null) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (moving) MoveButtons(onUp = { moveBy(-1) }, onDown = { moveBy(1) }, onDone = { movingId = null })
             }
         }
     }
@@ -682,19 +755,85 @@ private fun ChannelPane(state: AppState, source: Source, model: BrowserModel, mo
                     }
                 }
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), state = model.channelListState, contentPadding = PaddingValues(8.dp)) {
-                itemsIndexed(filtered) { index, channel ->
-                    val now = if (showEpg) remember(channel.id, model.epgVersion, clock) { model.provider.epgNow(channel) } else null
-                    ChannelRow(
-                        channel,
-                        index,
-                        favorite = model.isFavorite(channel),
-                        now = now,
-                        clock = clock,
-                        onFocused = { if (previewMode) model.previewChannel = channel },
-                        onClick = { state.openItem(source, filtered, index) },
-                        onToggleFavorite = { model.toggleFavorite(channel) },
+            else -> {
+                // Personnalisation : menu d'une chaîne (appui long / Menu) et mode « déplacer »
+                val scope = rememberCoroutineScope()
+                val keyNavigation = remoteNavigation()
+                var menuFor by remember { mutableStateOf<Pair<Channel, Boolean>?>(null) }
+                var movingId by remember { mutableStateOf<String?>(null) }
+                var moveList by remember { mutableStateOf<List<Channel>>(emptyList()) }
+                val moveFocus = remember { FocusRequester() }
+                LaunchedEffect(category.id, model.section) { movingId = null }
+                val shown = if (movingId != null) moveList else filtered
+                val listState = model.channelListState
+
+                fun focusMoved(index: Int) {
+                    scope.launch {
+                        val visible = listState.layoutInfo.visibleItemsInfo
+                        val firstVisible = visible.firstOrNull()?.index ?: 0
+                        val lastVisible = visible.lastOrNull()?.index ?: 0
+                        if (index <= firstVisible) listState.scrollToItem((index - 1).coerceAtLeast(0))
+                        else if (index >= lastVisible) listState.scrollToItem(firstVisible + 1)
+                        withFrameNanos { }
+                        runCatching { moveFocus.requestFocus() }
+                    }
+                }
+
+                fun startMove(channel: Channel) {
+                    moveList = filtered
+                    movingId = channel.id
+                    focusMoved(moveList.indexOfFirst { it.id == channel.id })
+                }
+
+                fun moveBy(delta: Int) {
+                    val from = moveList.indexOfFirst { it.id == movingId }
+                    val to = from + delta
+                    if (from < 0 || to !in moveList.indices) return
+                    moveList = moveList.moved(from, to)
+                    model.saveChannelOrder(moveList.map { it.id })
+                    focusMoved(to)
+                }
+
+                menuFor?.let { (channel, heldOk) ->
+                    ChannelEditMenu(
+                        model, channel, heldOk,
+                        onDismiss = { menuFor = null },
+                        onMove = { startMove(channel) },
                     )
+                }
+
+                Column(Modifier.fillMaxSize()) {
+                    if (movingId != null) MoveHint()
+                    LazyColumn(
+                        Modifier.fillMaxSize().moveKeys(movingId != null, ::moveBy) { movingId = null },
+                        state = listState,
+                        contentPadding = PaddingValues(8.dp),
+                    ) {
+                        itemsIndexed(shown) { index, channel ->
+                            val now = if (showEpg) remember(channel.id, model.epgVersion, clock) { model.provider.epgNow(channel) } else null
+                            val moving = channel.id == movingId
+                            ChannelRow(
+                                channel,
+                                index,
+                                favorite = model.isFavorite(channel),
+                                now = now,
+                                clock = clock,
+                                moving = moving,
+                                movingModifier = if (moving) Modifier.focusRequester(moveFocus) else Modifier,
+                                onFocused = { if (previewMode) model.previewChannel = channel },
+                                onClick = {
+                                    if (movingId != null) movingId = null else state.openItem(source, shown, index)
+                                },
+                                onToggleFavorite = { model.toggleFavorite(channel) },
+                                onMenu = { heldOk ->
+                                    if (movingId == null) menuFor = channel to (heldOk && keyNavigation)
+                                },
+                                onMoveUp = { moveBy(-1) },
+                                onMoveDown = { moveBy(1) },
+                                onMoveDone = { movingId = null },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -796,16 +935,31 @@ private fun ChannelRow(
     favorite: Boolean,
     now: Programme?,
     clock: Long,
+    moving: Boolean = false,
+    movingModifier: Modifier = Modifier,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
+    /** Menu de la chaîne : true si ouvert par un appui long (OK encore enfoncé). */
+    onMenu: (heldOk: Boolean) -> Unit = {},
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onMoveDone: () -> Unit = {},
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
+            .then(movingModifier)
+            .then(if (moving) Modifier.border(2.dp, Cm.Cyan, RoundedCornerShape(10.dp)) else Modifier)
             .onFocusChanged { if (it.isFocused) onFocused() }
-            .tvClickable(onClick = onClick, onLongClick = onToggleFavorite)
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.Menu) {
+                    if (event.type == KeyEventType.KeyUp) onMenu(false)
+                    true
+                } else false
+            }
+            .tvClickable(onClick = onClick, onLongClick = { onMenu(true) })
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -837,11 +991,31 @@ private fun ChannelRow(
                 )
             }
         }
-        IconButton(onClick = onToggleFavorite) {
-            Icon(
-                if (favorite) AppIcons.Star else AppIcons.StarBorder,
-                contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
-                tint = if (favorite) Cm.Cyan else Cm.TextMuted.copy(alpha = 0.6f),
+        if (moving) {
+            MoveButtons(onUp = onMoveUp, onDown = onMoveDown, onDone = onMoveDone)
+        } else {
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    if (favorite) AppIcons.Star else AppIcons.StarBorder,
+                    contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
+                    tint = if (favorite) Cm.Cyan else Cm.TextMuted.copy(alpha = 0.6f),
+                )
+            }
+        }
+    }
+}
+
+/** Au doigt et à la souris, pendant un déplacement : monter, descendre, terminer. */
+@Composable
+private fun MoveButtons(onUp: () -> Unit, onDown: () -> Unit, onDone: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        listOf("▲" to onUp, "▼" to onDown, "✓" to onDone).forEach { (label, action) ->
+            Text(
+                label,
+                color = Cm.Cyan,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.tvClickable(onClick = action).padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
     }

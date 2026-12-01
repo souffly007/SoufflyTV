@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.ui
 
+import fr.bonobo.soufflytv.data.applyTo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -96,8 +97,11 @@ fun HomePage(state: AppState, source: Source, model: BrowserModel, modifier: Mod
             else -> state.play(source, continueItems, index)
         }
     }
-    val liveRecents = library.recents.filter { it.sourceId == source.id && it.channel.type == ItemType.LIVE }
-        .map { it.channel }.take(20)
+    // Chaînes renommées ou masquées : comme dans les listes
+    val liveRecents = library.customOf(source.id).applyTo(
+        library.recents.filter { it.sourceId == source.id && it.channel.type == ItemType.LIVE }.map { it.channel },
+        orderKey = null,
+    ).take(20)
     val myList = library.favorites
         .filter { it.sourceId == source.id && it.channel.type in setOf(ItemType.MOVIE, ItemType.SERIES) }
         .map { it.channel }

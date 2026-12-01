@@ -459,6 +459,31 @@ private fun FiltersSection(state: AppState) {
                 }
             }
         }
+        HiddenChannels(state, source.id)
+    }
+}
+
+/** Chaînes masquées d'un compte (appui long sur une chaîne → Masquer) : à réafficher ici. */
+@Composable
+private fun HiddenChannels(state: AppState, sourceId: String) {
+    val hidden = state.library.customOf(sourceId).hidden
+    if (hidden.isEmpty()) return
+    Text(
+        "Chaînes masquées · ${hidden.size}",
+        color = Cm.Text,
+        fontSize = 14.sp,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
+    )
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (hidden.size > 1) {
+            Pill("Tout réafficher", selected = true) { state.library.showChannels(sourceId, hidden.keys) }
+        }
+        hidden.entries.sortedBy { it.value.lowercase() }.forEach { (id, name) ->
+            Pill("↺  $name", selected = false) { state.library.showChannels(sourceId, listOf(id)) }
+        }
     }
 }
 

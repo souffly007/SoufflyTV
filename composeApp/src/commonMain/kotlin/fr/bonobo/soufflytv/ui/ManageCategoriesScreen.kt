@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.ui
 
+import fr.bonobo.soufflytv.data.applyToCategories
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -68,8 +69,10 @@ fun ManageCategoriesScreen(state: AppState, source: Source, section: Section) {
     }
 
     val hidden = library.hiddenIds(source.id, section)
-    val all = categories.orEmpty()
-    val groups = remember(all) { groupCategories(all) }
+    val original = categories.orEmpty()
+    // Noms et ordre choisis (les groupes par pays restent calculés sur les noms d'origine)
+    val all = library.customOf(source.id).applyToCategories(section, original)
+    val groups = remember(original) { groupCategories(original) }
     val q = query.trim()
     val shown = if (q.isEmpty()) all else all.filter { it.name.contains(q, ignoreCase = true) }
 
