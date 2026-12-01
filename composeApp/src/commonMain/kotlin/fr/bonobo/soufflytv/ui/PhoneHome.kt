@@ -258,7 +258,7 @@ internal fun PhoneContinueCard(
                 Text(position?.let { "Continuer (${formatDuration(it)})" } ?: "Continuer", fontWeight = FontWeight.Bold, maxLines = 1)
             }
             OutlinedButton(onClick = onRestart, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                Text("↺ Reprendre du début", color = Cm.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("↺ Du début", color = Cm.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

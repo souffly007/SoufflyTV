@@ -142,8 +142,12 @@ fun HomePage(state: AppState, source: Source, model: BrowserModel, modifier: Mod
     val posterWidth = if (compact) 112.dp else 132.dp
     Column(modifier.verticalScroll(rememberScrollState())) {
         if (compact) {
-            // Smartphone : carrousel « À la une » (le film en cours puis les nouveautés)
-            val featuredList = (listOfNotNull(featured) + model.homeNewMovies.take(5)).distinctBy { it.id }
+            // Smartphone : carrousel « À la une » (le film en cours puis les nouveautés),
+            // sans ce que montre déjà la grande carte « Continuer à regarder » juste en dessous
+            val inCard = continueItems.firstOrNull()?.id
+            val featuredList = (listOfNotNull(featured) + model.homeNewMovies.take(5))
+                .distinctBy { it.id }
+                .filter { it.id != inCard }
             if (featuredList.isNotEmpty()) {
                 PhoneFeaturedCarousel(state, source, model, featuredList)
             } else if (model.homeLoading) {
