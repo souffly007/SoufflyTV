@@ -43,7 +43,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -705,7 +704,7 @@ private fun PlayerTopBar(
         modifier.height(64.dp).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.focusRequester(backFocus)) {
+        HintIconButton("Retour", onClick = onBack, modifier = Modifier.focusRequester(backFocus)) {
             Icon(AppIcons.Back, contentDescription = "Retour", tint = Cm.Text)
         }
         ChannelLogo(channel.logo, channel.name, 34.dp)
@@ -732,12 +731,12 @@ private fun PlayerTopBar(
             )
         }
         if (onChannels != null) {
-            IconButton(onClick = onChannels) {
+            HintIconButton("Liste des chaînes", onClick = onChannels) {
                 Icon(AppIcons.ChannelList, contentDescription = "Liste des chaînes", tint = Cm.Cyan)
             }
         }
         if (!channel.isReplay) {
-            IconButton(onClick = onFavorite) {
+            HintIconButton(if (favorite) "Retirer des favoris" else "Ajouter aux favoris", onClick = onFavorite) {
                 Icon(
                     if (favorite) AppIcons.Star else AppIcons.StarBorder,
                     contentDescription = if (favorite) "Retirer des favoris" else "Ajouter aux favoris",
@@ -749,7 +748,10 @@ private fun PlayerTopBar(
         val tracks = controller.audioTracks
         if (tracks.any { it.audioDescription } && tracks.any { !it.audioDescription }) {
             val active = tracks.firstOrNull { it.selected }?.audioDescription == true
-            IconButton(onClick = onAudioDescription) {
+            HintIconButton(
+                if (active) "Désactiver l'audiodescription" else "Activer l'audiodescription",
+                onClick = onAudioDescription,
+            ) {
                 Text(
                     "AD",
                     color = if (active) Cm.Cyan else Cm.Text,
@@ -766,6 +768,7 @@ private fun PlayerTopBar(
         val vod = channel.type != ItemType.LIVE || channel.isReplay
         if (controller.audioTracks.size > 1 || vod) {
             TrackMenu(
+                hint = "Pistes audio (langue)",
                 icon = { Icon(AppIcons.Audio, contentDescription = "Piste audio", tint = Cm.Text) },
                 options = controller.audioTracks,
                 allowOff = false,
@@ -776,6 +779,7 @@ private fun PlayerTopBar(
         }
         if (controller.textTracks.isNotEmpty() || vod) {
             TrackMenu(
+                hint = "Sous-titres",
                 icon = {
                     Icon(
                         AppIcons.Subtitles,
@@ -793,6 +797,7 @@ private fun PlayerTopBar(
         // Vitesse de lecture : films et séries seulement
         if (vod) {
             TrackMenu(
+                hint = "Vitesse de lecture",
                 icon = {
                     Text(
                         if (controller.speed == 1f) "1×" else speedLabel(controller.speed),
@@ -807,20 +812,21 @@ private fun PlayerTopBar(
                 onOpen = onInteract,
             )
         }
-        IconButton(onClick = onAspect) {
+        HintIconButton("Format d'image : $aspectLabel", onClick = onAspect) {
             Icon(AppIcons.Aspect, contentDescription = "Format d'image : $aspectLabel", tint = Cm.Text)
         }
         if (onPip != null) {
-            IconButton(onClick = onPip) { Icon(AppIcons.Pip, contentDescription = "Image dans l'image", tint = Cm.Text) }
+            HintIconButton("Image dans l'image", onClick = onPip) { Icon(AppIcons.Pip, contentDescription = "Image dans l'image", tint = Cm.Text) }
         }
         if (onFullscreen != null) {
-            IconButton(onClick = onFullscreen) { Icon(AppIcons.Fullscreen, contentDescription = "Plein écran", tint = Cm.Text) }
+            HintIconButton("Plein écran", onClick = onFullscreen) { Icon(AppIcons.Fullscreen, contentDescription = "Plein écran", tint = Cm.Text) }
         }
     }
 }
 
 @Composable
 private fun TrackMenu(
+    hint: String,
     icon: @Composable () -> Unit,
     options: List<TrackOption>,
     allowOff: Boolean,
@@ -830,7 +836,7 @@ private fun TrackMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = {
+        HintIconButton(hint, onClick = {
             open = true
             onOpen()
         }) { icon() }
@@ -953,15 +959,17 @@ private fun VodBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (episodes) {
-                IconButton(onClick = onPrevious, enabled = hasPrevious) {
+                HintIconButton("Épisode précédent", onClick = onPrevious, enabled = hasPrevious, above = true) {
                     Icon(AppIcons.Previous, contentDescription = "Épisode précédent", tint = if (hasPrevious) Cm.Text else Cm.TextMuted)
                 }
             }
             SeekButton("−10 min", "Reculer de 10 minutes") { onSeekBy(-600_000) }
             SeekButton("−1 min", "Reculer d'une minute") { onSeekBy(-60_000) }
             SeekButton("−10 s", "Reculer de 10 secondes") { onSeekBy(-SEEK_STEP_MS) }
-            IconButton(
+            HintIconButton(
+                if (controller.isPlaying) "Pause" else "Lecture",
                 onClick = { controller.togglePause(); onInteract() },
+                above = true,
                 modifier = Modifier.padding(horizontal = 6.dp).size(56.dp).background(Cm.CyanGlow, RoundedCornerShape(28.dp)),
             ) {
                 Icon(
@@ -975,7 +983,7 @@ private fun VodBar(
             SeekButton("+1 min", "Avancer d'une minute") { onSeekBy(60_000) }
             SeekButton("+10 min", "Avancer de 10 minutes") { onSeekBy(600_000) }
             if (episodes) {
-                IconButton(onClick = onNext, enabled = hasNext) {
+                HintIconButton("Épisode suivant", onClick = onNext, enabled = hasNext, above = true) {
                     Icon(AppIcons.Next, contentDescription = "Épisode suivant", tint = if (hasNext) Cm.Text else Cm.TextMuted)
                 }
             }
