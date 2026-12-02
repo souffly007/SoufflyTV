@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -666,15 +667,19 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
         // quand la souris bouge ou qu'une touche est pressée (pas de fenêtre par-dessus la vidéo :
         // certains bureaux, KDE notamment, quittent alors le plein écran).
         val showBars = !cinema || cinemaControls || panelOpen
+        // Nom du bouton survolé : affiché dans la barre du haut (rien ne peut se dessiner sur la vidéo)
+        val hintSink = remember { HintSink() }
         Row(Modifier.fillMaxSize().background(Color.Black).then(keyModifier)) {
             if (panelOpen) panel(Modifier.fillMaxHeight())
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (showBars) {
-                    topBar(Modifier.fillMaxWidth().background(Cm.Surface))
-                    CyanLine()
+                CompositionLocalProvider(LocalHintSink provides hintSink) {
+                    if (showBars) {
+                        topBar(Modifier.fillMaxWidth().background(Cm.Surface))
+                        CyanLine()
+                    }
+                    video(Modifier.weight(1f).fillMaxWidth())
+                    if (showBars) bottomBar(Modifier.fillMaxWidth().background(Cm.Surface))
                 }
-                video(Modifier.weight(1f).fillMaxWidth())
-                if (showBars) bottomBar(Modifier.fillMaxWidth().background(Cm.Surface))
             }
         }
     }
@@ -718,11 +723,12 @@ private fun PlayerTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val hint = LocalHintSink.current?.text
             Text(
-                toast ?: "${statusLabel(status)}  ·  $position",
+                hint ?: toast ?: "${statusLabel(status)}  ·  $position",
                 style = MonoLabel,
                 color = when {
-                    toast != null -> Cm.Cyan
+                    hint != null || toast != null -> Cm.Cyan
                     status is PlayerStatus.Error || status == PlayerStatus.Ended -> Cm.Error
                     status == PlayerStatus.Playing -> Cm.Cyan
                     else -> Cm.TextMuted
