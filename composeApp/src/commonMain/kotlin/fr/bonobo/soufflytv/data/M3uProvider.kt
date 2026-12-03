@@ -55,7 +55,7 @@ class M3uProvider(
             header("User-Agent", source.userAgent ?: DEFAULT_USER_AGENT)
         }
         if (!response.status.isSuccess()) {
-            throw IptvException("Playlist inaccessible (HTTP ${response.status.value})")
+            throw IptvException(httpRefusal("Playlist inaccessible", response.status.value))
         }
         return response.bodyAsText()
     }

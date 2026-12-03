@@ -1,5 +1,8 @@
 package fr.bonobo.soufflytv.player
 
+import fr.bonobo.soufflytv.data.VPN_HINT
+import androidx.media3.datasource.HttpDataSource
+import android.media.AudioManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -132,6 +135,19 @@ actual fun VideoPlayer(
             override fun selectAudio(id: String) = selectTrack(player, C.TRACK_TYPE_AUDIO, id)
 
             override fun setSpeed(speed: Float) = player.setPlaybackSpeed(speed)
+
+            // Son : volume « média » du système (le même que les touches du téléphone)
+            override fun volume(): Int? = mediaVolumePercent(context)
+
+            override fun stepVolume(direction: Int): Int? {
+                val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+                audio.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                    0, // pas de bandeau du système : le lecteur affiche le niveau
+                )
+                return mediaVolumePercent(context)
+            }
 
             override fun selectText(id: String?) {
                 if (id == null) {
@@ -318,8 +334,13 @@ private fun selectTrack(player: ExoPlayer, type: Int, id: String) {
         .build()
 }
 
+@OptIn(UnstableApi::class)
 private fun describe(error: PlaybackException): String = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "Le serveur refuse le flux (erreur HTTP)"
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+        val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+        if (code == 403) "Le fournisseur refuse le flux (HTTP 403). $VPN_HINT"
+        else "Le serveur refuse le flux (erreur HTTP${code?.let { " $it" } ?: ""})"
+    }
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Flux injoignable (réseau)"
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
@@ -329,3 +350,11 @@ private fun describe(error: PlaybackException): String = when (error.errorCode) 
 }
 
 actual fun restoreDisplayMode() = FrameRateSwitcher.restore()
+
+/** Volume « média » du système, en %. */
+private fun mediaVolumePercent(context: Context): Int? {
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+    val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    if (max <= 0) return null
+    return audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max
+}

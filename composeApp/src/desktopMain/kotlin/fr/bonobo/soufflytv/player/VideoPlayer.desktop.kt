@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.player
 
+import fr.bonobo.soufflytv.data.VPN_HINT
 import fr.bonobo.soufflytv.data.DnsMode
 import fr.bonobo.soufflytv.platform.SecureDns
 import fr.bonobo.soufflytv.platform.StreamProxy
@@ -101,6 +102,13 @@ private val vlcFactory: MediaPlayerFactory? by lazy {
     }
 }
 
+/** Volume du lecteur (0 à 200 %), gardé d'une chaîne à l'autre pendant la session. */
+private const val VOLUME_STEP = 10
+private const val VOLUME_MAX = 200
+
+@Volatile
+private var desktopVolume = 100
+
 private class Vlc(
     val panel: JComponent,
     val surface: java.awt.Component,
@@ -157,12 +165,16 @@ actual fun VideoPlayer(
                 post(if (newCache < 100f) PlayerStatus.Loading else PlayerStatus.Playing)
             }
 
-            override fun playing(mediaPlayer: MediaPlayer?) = post(PlayerStatus.Playing)
+            override fun playing(mediaPlayer: MediaPlayer?) {
+                // Le volume choisi s'applique aussi aux chaînes suivantes
+                mediaPlayer?.submit { mediaPlayer.audio().setVolume(desktopVolume) }
+                post(PlayerStatus.Playing)
+            }
 
             override fun finished(mediaPlayer: MediaPlayer?) = post(PlayerStatus.Ended)
 
             override fun error(mediaPlayer: MediaPlayer?) =
-                post(PlayerStatus.Error("Lecture impossible : flux injoignable ou format non pris en charge"))
+                post(PlayerStatus.Error("Lecture impossible : flux injoignable ou format non pris en charge. $VPN_HINT"))
 
             // Les événements libVLC arrivent sur un thread natif : retour sur le thread de l'interface
             private fun post(status: PlayerStatus) = SwingUtilities.invokeLater { currentOnStatus(status) }
@@ -179,9 +191,14 @@ actual fun VideoPlayer(
                 if (e.clickCount == 2) controller.onSurfaceDoubleClick?.invoke() else controller.onSurfaceActivity?.invoke()
             }
         }
+        // Molette sur la vidéo : monter / baisser le son
+        val wheel = java.awt.event.MouseWheelListener { e ->
+            SwingUtilities.invokeLater { if (e.wheelRotation < 0) controller.volumeUp() else controller.volumeDown() }
+        }
         listOf(vlc.surface, vlc.panel).distinct().forEach {
             it.addMouseListener(mouse)
             it.addMouseMotionListener(mouse)
+            it.addMouseWheelListener(wheel)
         }
 
         controller.attach(object : PlayerImpl {
@@ -200,12 +217,21 @@ actual fun VideoPlayer(
             override fun setSpeed(speed: Float) {
                 vlc.player.controls().setRate(speed)
             }
+
+            override fun volume(): Int = desktopVolume
+
+            override fun stepVolume(direction: Int): Int {
+                desktopVolume = (desktopVolume + direction * VOLUME_STEP).coerceIn(0, VOLUME_MAX)
+                vlc.player.audio().setVolume(desktopVolume)
+                return desktopVolume
+            }
         })
 
         onDispose {
             listOf(vlc.surface, vlc.panel).distinct().forEach {
                 it.removeMouseListener(mouse)
                 it.removeMouseMotionListener(mouse)
+                it.removeMouseWheelListener(wheel)
             }
             controller.detach()
             vlc.player.events().removeMediaPlayerEventListener(listener)

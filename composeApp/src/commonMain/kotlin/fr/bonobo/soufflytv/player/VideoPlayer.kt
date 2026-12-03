@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.player
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -91,6 +92,12 @@ interface PlayerImpl {
     fun selectText(id: String?)
     /** Vitesse de lecture (1 = normale). */
     fun setSpeed(speed: Float)
+
+    /** Volume en % (Android : volume média du système ; PC : volume du lecteur, jusqu'à 200 %). null = inconnu. */
+    fun volume(): Int? = null
+
+    /** Monte (+1) ou baisse (−1) le son d'un cran ; renvoie le nouveau volume en %. */
+    fun stepVolume(direction: Int): Int? = null
 }
 
 /** Vitesses proposées dans le lecteur (films et séries). */
@@ -117,7 +124,24 @@ class PlayerController {
     /** Ordinateur : double-clic sur la vidéo. */
     var onSurfaceDoubleClick: (() -> Unit)? = null
 
+    /** Volume en % (−1 = inconnu), affiché par le réglage du son du lecteur. */
+    var volumePercent by mutableIntStateOf(-1)
+        private set
+
     private var impl: PlayerImpl? = null
+
+    fun volumeUp() = stepVolume(1)
+
+    fun volumeDown() = stepVolume(-1)
+
+    private fun stepVolume(direction: Int) {
+        impl?.stepVolume(direction)?.let { volumePercent = it }
+    }
+
+    /** Relit le volume (changé ailleurs : touches du téléphone, mélangeur du système). */
+    fun refreshVolume() {
+        impl?.volume()?.let { volumePercent = it }
+    }
 
     fun attach(player: PlayerImpl) {
         impl = player

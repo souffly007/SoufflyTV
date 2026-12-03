@@ -97,8 +97,12 @@ class XtreamProvider(
         }
         if (!response.status.isSuccess()) {
             throw IptvException(
-                if (response.status.value == 401 || response.status.value == 403) "Identifiants refusés par le serveur"
-                else "Serveur Xtream : erreur HTTP ${response.status.value}"
+                when (response.status.value) {
+                    401 -> "Identifiants refusés par le serveur"
+                    // 403 : identifiants refusés… ou adresse VPN bloquée par le fournisseur
+                    403 -> "Connexion refusée par le serveur (HTTP 403) : identifiants refusés ou VPN bloqué. $VPN_HINT"
+                    else -> "Serveur Xtream : erreur HTTP ${response.status.value}"
+                }
             )
         }
         return response.bodyAsText()

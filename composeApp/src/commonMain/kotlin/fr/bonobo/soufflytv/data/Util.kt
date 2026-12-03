@@ -214,3 +214,13 @@ fun Source.serverHost(): String? = when (this) {
     is Source.Xtream -> hostOf(server)
     is Source.Stalker -> hostOf(portal)
 }?.takeIf { it.isNotBlank() }
+
+/**
+ * Beaucoup de fournisseurs IPTV refusent les adresses des VPN (HTTP 403) :
+ * conseil ajouté aux messages d'erreur concernés.
+ */
+const val VPN_HINT = "Si un VPN est actif, le fournisseur le bloque sans doute : essaie sans VPN."
+
+/** Message d'erreur HTTP d'un serveur IPTV, avec le conseil VPN pour un refus (403). */
+fun httpRefusal(what: String, code: Int): String =
+    if (code == 403) "$what : connexion refusée (HTTP 403). $VPN_HINT" else "$what : erreur HTTP $code"

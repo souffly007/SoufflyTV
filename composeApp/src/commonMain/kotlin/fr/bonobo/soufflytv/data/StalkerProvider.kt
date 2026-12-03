@@ -82,7 +82,7 @@ class StalkerProvider(
             headers(withAuth).forEach { (k, v) -> header(k, v) }
         }
         if (!response.status.isSuccess()) {
-            throw IptvException("Portail : erreur HTTP ${response.status.value}")
+            throw IptvException(httpRefusal("Portail", response.status.value))
         }
         return parseJsonOrNull(response.bodyAsText())
     }

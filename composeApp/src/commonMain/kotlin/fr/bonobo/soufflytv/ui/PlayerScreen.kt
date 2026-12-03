@@ -632,6 +632,16 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
                                 },
                             )
                         }
+                        // Smartphone et tablette : réglage du son à droite (à la TV, la télécommande a ses touches)
+                        if (!remoteNavigation()) {
+                            VolumeControl(
+                                controller,
+                                Modifier.align(Alignment.CenterEnd)
+                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+                                    .padding(end = 16.dp),
+                                onInteract = { interaction++ },
+                            )
+                        }
                     }
                 }
             }
@@ -680,6 +690,14 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
                     video(Modifier.weight(1f).fillMaxWidth())
                     if (showBars) bottomBar(Modifier.fillMaxWidth().background(Cm.Surface))
                 }
+            }
+            // Réglage du son, à droite de la vidéo (rien ne peut se dessiner sur la vidéo elle-même)
+            if (showBars) {
+                VolumeControl(
+                    controller,
+                    Modifier.align(Alignment.CenterVertically).padding(horizontal = 8.dp),
+                    onInteract = { interaction++ },
+                )
             }
         }
     }
