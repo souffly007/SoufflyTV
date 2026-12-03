@@ -287,6 +287,45 @@ actual fun rememberFileSaver(onSaved: (SaveResult) -> Unit): (fileName: String, 
 }
 
 @Composable
+actual fun rememberExternalPlayer(): ExternalPlayer? {
+    val context = LocalContext.current
+    return remember(context) {
+        val pm = context.packageManager
+        val vlc = "org.videolan.vlc"
+        val hasVlc = runCatching { pm.getPackageInfo(vlc, 0) }.isSuccess
+        val probe = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse("http://localhost/video.mkv"), "video/*")
+        val others = runCatching { pm.queryIntentActivities(probe, 0) }.getOrDefault(emptyList())
+            .filter { it.activityInfo?.packageName != context.packageName }
+        if (!hasVlc && others.isEmpty()) return@remember null
+        ExternalPlayer(if (hasVlc) "Lire avec VLC" else "Lire avec un autre lecteur") { request, positionMs ->
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(request.url), "video/*")
+                putExtra("title", request.title)
+                // VLC et Just Player : reprise à la position (ms)
+                if (positionMs > 0) putExtra("position", positionMs)
+                // MX Player : en-têtes HTTP (User-Agent exigé par certains fournisseurs)
+                request.headers["User-Agent"]?.let { putExtra("headers", arrayOf("User-Agent", it)) }
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                if (hasVlc) {
+                    context.startActivity(intent.setPackage(vlc))
+                } else {
+                    context.startActivity(
+                        Intent.createChooser(intent, "Lire avec…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+                true
+            } catch (e: ActivityNotFoundException) {
+                false
+            } catch (e: SecurityException) {
+                false
+            }
+        }
+    }
+}
+
+@Composable
 actual fun rememberUrlOpener(): (url: String) -> Boolean {
     val context = LocalContext.current
     return remember(context) {

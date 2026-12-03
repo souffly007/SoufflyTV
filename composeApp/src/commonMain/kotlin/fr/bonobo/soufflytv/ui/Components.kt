@@ -28,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -478,7 +479,14 @@ fun LoadingBox(message: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun ErrorBox(
+    message: String,
+    onRetry: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    /** Deuxième choix sous « Réessayer » (ex. « Lire avec VLC »). */
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
     Column(
         modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -493,6 +501,14 @@ fun ErrorBox(message: String, onRetry: (() -> Unit)?, modifier: Modifier = Modif
                 Icon(AppIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Réessayer")
+            }
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onSecondary) {
+                Icon(AppIcons.OpenExternal, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(secondaryLabel)
             }
         }
     }

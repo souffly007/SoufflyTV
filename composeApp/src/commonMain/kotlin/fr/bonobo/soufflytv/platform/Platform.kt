@@ -79,6 +79,20 @@ expect fun rememberFileSaver(onSaved: (SaveResult) -> Unit): (fileName: String, 
 @Composable
 expect fun rememberUrlOpener(): (url: String) -> Boolean
 
+/**
+ * Lecteur d'une autre appli (VLC de préférence), pour les films et épisodes que le lecteur intégré
+ * ne sait pas ouvrir. [label] : texte du bouton (« Lire avec VLC »). [open] renvoie false en cas d'échec.
+ * Le lien (qui contient les identifiants) n'est ni affiché ni copié : il va seulement au lecteur choisi.
+ */
+class ExternalPlayer(
+    val label: String,
+    val open: (request: fr.bonobo.soufflytv.model.StreamRequest, positionMs: Long) -> Boolean,
+)
+
+/** Android : VLC ou un autre lecteur vidéo installé (null s'il n'y en a aucun). PC : null (le lecteur est déjà VLC). */
+@Composable
+expect fun rememberExternalPlayer(): ExternalPlayer?
+
 /** Sauvegardes : clé tirée du mot de passe (PBKDF2-HMAC-SHA256), chiffrement AES-256-GCM. */
 expect fun passwordEncrypt(data: ByteArray, password: String, salt: ByteArray, iv: ByteArray, iterations: Int): ByteArray
 
@@ -96,6 +110,12 @@ expect fun platformHttpClient(block: io.ktor.client.HttpClientConfig<*>.() -> Un
 
 /** Change le DNS utilisé par toutes les connexions (listes, guide, images, vidéo). */
 expect fun applyDnsMode(mode: fr.bonobo.soufflytv.data.DnsMode)
+
+/**
+ * Vrai quand le DNS chiffré choisi dans les réglages est injoignable (bloqué par un VPN comme
+ * DNSphere ou par le réseau) et que l'appli utilise à la place le DNS de l'appareil.
+ */
+expect fun secureDnsFallback(): Boolean
 
 /** Compare l'adresse de [host] donnée par le DNS de l'appareil et par [mode]. */
 expect suspend fun checkDns(host: String, mode: fr.bonobo.soufflytv.data.DnsMode): fr.bonobo.soufflytv.data.DnsCheck

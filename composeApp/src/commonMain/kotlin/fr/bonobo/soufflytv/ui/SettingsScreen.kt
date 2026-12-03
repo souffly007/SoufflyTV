@@ -368,7 +368,9 @@ private fun DnsSection(state: AppState) {
         modifier = Modifier.padding(horizontal = 14.dp),
     )
     Text(
-        "Tu utilises déjà un VPN ou un bloqueur DNS (DNSphere…) ? Il gère le DNS lui-même : laisse « Appareil ».",
+        "Avec DNSphere (ou un autre bloqueur DNS) : soit tu laisses « Appareil » et DNSphere chiffre le DNS, " +
+            "soit tu choisis un DNS sécurisé ici ET tu exclus SoufflyTV dans DNSphere (Applications exclues). " +
+            "Les deux en même temps se gênent : les chaînes mettent longtemps à démarrer.",
         color = Cm.TextMuted,
         fontSize = 12.sp,
         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
@@ -423,7 +425,7 @@ private fun DnsSection(state: AppState) {
                 check.secure == "injoignable" || check.secure.startsWith("erreur") ->
                     Text(
                         "Le DNS sécurisé ne répond pas sur ce réseau : un VPN ou un bloqueur DNS (DNSphere…) le bloque sans doute. " +
-                            "SoufflyTV utilise alors celui de l'appareil ; dans ce cas, laisse « Appareil ».",
+                            "SoufflyTV utilise alors celui de l'appareil. Laisse « Appareil », ou exclus SoufflyTV dans DNSphere.",
                         color = Cm.TextMuted,
                         fontSize = 12.sp,
                     )

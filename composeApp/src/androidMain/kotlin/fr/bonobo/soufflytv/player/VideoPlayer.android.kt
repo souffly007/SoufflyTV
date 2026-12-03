@@ -41,6 +41,7 @@ import fr.bonobo.soufflytv.platform.SecureDns
 import java.util.concurrent.TimeUnit
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -94,7 +95,7 @@ actual fun VideoPlayer(
                     player.prepare()
                     return
                 }
-                currentOnStatus(PlayerStatus.Error(describe(error)))
+                currentOnStatus(PlayerStatus.Error(describe(error, request.url)))
             }
         }
         player.addListener(listener)
@@ -334,19 +335,112 @@ private fun selectTrack(player: ExoPlayer, type: Int, id: String) {
         .build()
 }
 
-@OptIn(UnstableApi::class)
-private fun describe(error: PlaybackException): String = when (error.errorCode) {
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
-        val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-        if (code == 403) "Le fournisseur refuse le flux (HTTP 403). $VPN_HINT"
-        else "Le serveur refuse le flux (erreur HTTP${code?.let { " $it" } ?: ""})"
+/*
+ * Messages d'erreur : en clair, avec ce qui a coincé (type de fichier, format) et le code entre
+ * parenthèses, pour que les utilisateurs puissent le donner sur le forum.
+ */
+
+/** Analyseurs de fichiers du lecteur → type de fichier montré à l'utilisateur. */
+private val EXTRACTORS = mapOf(
+    "MatroskaExtractor" to "MKV",
+    "Mp4Extractor" to "MP4",
+    "FragmentedMp4Extractor" to "MP4",
+    "AviExtractor" to "AVI",
+    "TsExtractor" to "TS",
+    "FlvExtractor" to "FLV",
+    "Mp3Extractor" to "MP3",
+    "HlsMediaChunk" to "HLS",
+)
+
+/** Où l'erreur s'est produite, d'après la pile d'appels : « MKV », « décodeur audio »… */
+private fun failingPart(error: Throwable): String? {
+    var t: Throwable? = error
+    var depth = 0
+    while (t != null && depth < 8) {
+        for (frame in t.stackTrace.take(15)) {
+            val cls = frame.className.substringAfterLast('.').substringBefore('$')
+            EXTRACTORS[cls]?.let { return "fichier $it" }
+            when {
+                cls.startsWith("Ffmpeg") -> return "décodeur audio"
+                cls.startsWith("MediaCodec") -> return "décodeur de l'appareil"
+                cls.contains("AudioSink") || cls == "AudioTrack" -> return "sortie audio"
+            }
+        }
+        t = t.cause
+        depth++
     }
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Flux injoignable (réseau)"
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "Format vidéo non pris en charge"
-    else -> "Lecture impossible (${error.errorCodeName.removePrefix("ERROR_CODE_")})"
+    return null
+}
+
+/** Extension du lien (« MKV », « MP4 »…), ou null. */
+private fun extensionOf(url: String): String? =
+    url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "")
+        .takeIf { it.length in 2..4 && it.all(Char::isLetterOrDigit) }?.uppercase()
+
+/** Format refusé par le décodeur (« HEVC 10 bits », « DTS »…), ou null. */
+@OptIn(UnstableApi::class)
+private fun formatName(error: PlaybackException): String? {
+    val format = (error as? ExoPlaybackException)?.rendererFormat ?: return null
+    val mime = format.sampleMimeType ?: return null
+    val name = when (mime) {
+        MimeTypes.VIDEO_H265 -> if (format.codecs?.startsWith("hvc1.2") == true || format.codecs?.startsWith("hev1.2") == true) "HEVC 10 bits" else "HEVC"
+        MimeTypes.VIDEO_H264 -> "H.264"
+        MimeTypes.VIDEO_AV1 -> "AV1"
+        MimeTypes.VIDEO_VP9 -> "VP9"
+        MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+        MimeTypes.VIDEO_MP4V -> "MPEG-4 (XviD/DivX)"
+        MimeTypes.VIDEO_VC1 -> "VC-1"
+        MimeTypes.AUDIO_AC3 -> "AC3"
+        MimeTypes.AUDIO_E_AC3 -> "E-AC3"
+        MimeTypes.AUDIO_DTS -> "DTS"
+        MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+        MimeTypes.AUDIO_AAC -> "AAC"
+        else -> mime.substringAfter('/').uppercase()
+    }
+    val size = if (format.height > 0) " ${format.height}p" else ""
+    return if (mime.startsWith("video/")) name + size else name
+}
+
+@OptIn(UnstableApi::class)
+private fun describe(error: PlaybackException, url: String): String {
+    val code = error.errorCodeName.removePrefix("ERROR_CODE_")
+    val part = failingPart(error)
+    // Extension du lien seulement pour les films et séries (les directs en .ts / .m3u8 ne sont pas des fichiers)
+    val file = part?.takeIf { it.startsWith("fichier") }
+        ?: extensionOf(url)?.takeIf { it !in setOf("TS", "M3U8", "M3U", "PHP") }?.let { "fichier $it" }
+    return when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+            val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+            if (http == 403) "Le fournisseur refuse le flux (HTTP 403). $VPN_HINT"
+            else "Le serveur refuse le flux (erreur HTTP${http?.let { " $it" } ?: ""})"
+        }
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Flux injoignable (réseau)"
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "Vidéo introuvable chez le fournisseur ($code)"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ->
+            "Type de fichier non pris en charge par le lecteur intégré${file?.let { " ($it)" } ?: ""}"
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+        PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ->
+            "Fichier mal préparé par le fournisseur${file?.let { " ($it)" } ?: ""} : le lecteur intégré ne sait pas l'ouvrir ($code)"
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> {
+            val fmt = formatName(error)
+            "Format non pris en charge par cet appareil${fmt?.let { " : $it" } ?: ""} ($code)"
+        }
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED -> "Son impossible à lire sur cet appareil ($code)"
+        else -> when {
+            // FAILED_RUNTIME_CHECK, UNSPECIFIED… : le plus souvent un fichier que l'analyseur ne digère pas
+            file != null && part?.startsWith("fichier") == true ->
+                "Le lecteur intégré ne sait pas ouvrir ce $file ($code)"
+            part != null -> "Erreur du $part ($code)"
+            file != null -> "Le lecteur intégré ne sait pas lire ce $file ($code)"
+            else -> "Lecture impossible ($code)"
+        }
+    }
 }
 
 actual fun restoreDisplayMode() = FrameRateSwitcher.restore()

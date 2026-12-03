@@ -306,6 +306,12 @@ private fun SideRail(
 ) {
     var hasFocus by remember { mutableStateOf(false) }
     val expanded = !remote || hasFocus
+    // Télécommande, à l'ouverture de l'appli : le sélecteur part sur « Accueil »
+    val homeFocus = remember { FocusRequester() }
+    var homeFocused by remember { mutableStateOf(false) }
+    if (remote && model.railFocusOnStart && model.showHome && model.extraPage == null) {
+        KeepFocus(homeFocus, isFocused = { homeFocused })
+    }
     var clock by remember { mutableStateOf(formatClock(nowMillis())) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -341,7 +347,10 @@ private fun SideRail(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val extra = model.extraPage
                 RailItem(AppIcons.Search, "Recherche", expanded, selected = extra == ExtraPage.SEARCH) { model.openExtra(ExtraPage.SEARCH) }
-                RailItem(AppIcons.Home, "Accueil", expanded, selected = model.showHome && extra == null) { model.goHome() }
+                RailItem(
+                    AppIcons.Home, "Accueil", expanded, selected = model.showHome && extra == null,
+                    modifier = Modifier.focusRequester(homeFocus).onFocusChanged { homeFocused = it.isFocused },
+                ) { model.goHome() }
                 model.sections.forEach { s ->
                     val (icon, label) = when (s) {
                         Section.LIVE -> AppIcons.Tv to "TV en direct"
@@ -391,10 +400,11 @@ private fun RailItem(
     label: String,
     expanded: Boolean,
     selected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).tvClickable(selected = selected, onClick = onClick)
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).then(modifier).tvClickable(selected = selected, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

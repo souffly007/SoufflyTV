@@ -141,6 +141,12 @@ class BrowserModel(
     var homeLoading by mutableStateOf(false)
         private set
     private var homeLoaded = false
+    /**
+     * Télécommande : à l'ouverture, le focus part sur « Accueil » dans la barre latérale
+     * (et non sur « Lire » d'À la une). Retombe à false dès qu'on entre dans le contenu.
+     */
+    var railFocusOnStart by mutableStateOf(true)
+
     /** Carte ouverte depuis l'accueil (« rangée|id ») : au retour, le focus revient dessus. */
     var homeReturnKey by mutableStateOf<String?>(null)
 
@@ -308,6 +314,7 @@ class BrowserModel(
     }
 
     fun goHome() {
+        railFocusOnStart = false
         extraPage = null
         showHome = true
         homeReturnKey = null

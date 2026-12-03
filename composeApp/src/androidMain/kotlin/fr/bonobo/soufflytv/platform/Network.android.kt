@@ -40,8 +40,11 @@ internal object SecureDns : Dns {
     private val bootstrap: OkHttpClient by lazy {
         OkHttpClient.Builder()
             // court : si un VPN (DNSphere…) ou le réseau bloque le DNS chiffré, on repasse vite sur celui de l'appareil
-            .connectTimeout(3, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
+            .connectTimeout(2, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
+            // plafond pour toute la recherche (toutes les adresses du serveur DNS comprises) :
+            // au-delà, on bascule sur le DNS de l'appareil au lieu de faire mouliner la vidéo
+            .callTimeout(2500, TimeUnit.MILLISECONDS)
             .build()
     }
 
@@ -52,10 +55,17 @@ internal object SecureDns : Dns {
     private val cache = ConcurrentHashMap<String, Cached>()
     private const val CACHE_MS = 5 * 60_000L
 
-    /** DNS chiffré injoignable : on ne le réessaie qu'au bout d'une minute (pas d'attente à chaque connexion). */
+    /**
+     * DNS chiffré injoignable (bloqué par un VPN comme DNSphere, ou par le réseau) : on passe sur
+     * le DNS de l'appareil et on ne le réessaie qu'au bout de 5 minutes (pas d'attente à chaque chaîne).
+     */
     @Volatile
     private var unreachableUntil = 0L
-    private const val RETRY_MS = 60_000L
+    private const val RETRY_MS = 5 * 60_000L
+
+    /** Vrai tant que le DNS chiffré choisi est remplacé par celui de l'appareil (il était injoignable). */
+    val fallbackActive: Boolean
+        get() = mode != DnsMode.SYSTEM && System.currentTimeMillis() < unreachableUntil
 
     /** Client partagé par toute l'application : connexions et DNS communs. */
     val client: OkHttpClient by lazy {
@@ -131,6 +141,8 @@ actual fun platformHttpClient(block: HttpClientConfig<*>.() -> Unit): HttpClient
 }
 
 actual fun applyDnsMode(mode: DnsMode) = SecureDns.select(mode)
+
+actual fun secureDnsFallback(): Boolean = SecureDns.fallbackActive
 
 actual suspend fun checkDns(host: String, mode: DnsMode): DnsCheck = withContext(Dispatchers.IO) {
     fun describe(result: Result<List<InetAddress>>): String = result.fold(

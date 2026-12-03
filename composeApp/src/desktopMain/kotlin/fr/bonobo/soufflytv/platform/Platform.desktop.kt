@@ -169,6 +169,9 @@ actual fun rememberFileSaver(onSaved: (SaveResult) -> Unit): (fileName: String, 
 }
 
 @Composable
+actual fun rememberExternalPlayer(): ExternalPlayer? = null
+
+@Composable
 actual fun rememberUrlOpener(): (url: String) -> Boolean = remember {
     { url ->
         val linux = System.getProperty("os.name").orEmpty().lowercase().contains("linux")

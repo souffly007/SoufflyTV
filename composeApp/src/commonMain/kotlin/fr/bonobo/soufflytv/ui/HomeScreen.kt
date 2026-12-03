@@ -119,13 +119,18 @@ fun HomePage(state: AppState, source: Source, model: BrowserModel, modifier: Mod
     val cardFocus = remember { FocusRequester() }
     var cardFocused by remember { mutableStateOf(false) }
     val returnKey = model.homeReturnKey
+    // Télécommande, à l'ouverture : le focus reste sur « Accueil » dans la barre (voir SideRail)
+    val railStart = model.railFocusOnStart && remoteNavigation()
     if (returnKey == null) {
-        KeepFocus(heroFocus, featured?.id, model.contentFocusToken, isFocused = { heroFocused || featured == null })
+        if (!railStart) {
+            KeepFocus(heroFocus, featured?.id, model.contentFocusToken, isFocused = { heroFocused || featured == null })
+        }
     } else {
         KeepFocus(cardFocus, returnKey, isFocused = { cardFocused })
     }
     DisposableEffect(model) {
         model.enterContent = {
+            model.railFocusOnStart = false
             runCatching { if (model.homeReturnKey != null) cardFocus.requestFocus() else heroFocus.requestFocus() }.isSuccess
         }
         onDispose { model.enterContent = null }

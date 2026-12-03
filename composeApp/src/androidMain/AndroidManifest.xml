@@ -5,6 +5,15 @@
     <!-- Rappels du guide TV : notification à l'heure de l'émission -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Lecteur externe (VLC…) pour les vidéos que le lecteur intégré ne sait pas ouvrir (Android 11+) -->
+    <queries>
+        <package android:name="org.videolan.vlc" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+    </queries>
+
     <!-- Selon l'APK : « tv » exige Android TV, « mobile » exige un écran tactile -->
     <uses-feature android:name="android.software.leanback" android:required="${leanbackRequired}" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="${touchscreenRequired}" />

@@ -95,6 +95,9 @@ import fr.bonobo.soufflytv.platform.channelKeyDelta
 import fr.bonobo.soufflytv.platform.formatClock
 import fr.bonobo.soufflytv.platform.nowMillis
 import fr.bonobo.soufflytv.platform.playerOverlay
+import fr.bonobo.soufflytv.platform.secureDnsFallback
+import fr.bonobo.soufflytv.platform.rememberExternalPlayer
+import fr.bonobo.soufflytv.platform.ExternalPlayer
 import fr.bonobo.soufflytv.player.PlayerController
 import fr.bonobo.soufflytv.player.PlayerOptions
 import fr.bonobo.soufflytv.player.PlayerStatus
@@ -111,6 +114,10 @@ import kotlinx.coroutines.delay
 
 private const val SEEK_STEP_MS = 10_000L
 private const val MAX_AUTO_RETRIES = 3
+
+
+/** Le message « DNS chiffré injoignable » n'est montré qu'une fois par lancement. */
+private var dnsFallbackNoticed = false
 
 @Composable
 fun PlayerScreen(state: AppState, screen: Screen.Player) {
@@ -138,6 +145,8 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
     var programmes by remember(channel) { mutableStateOf<List<Programme>>(emptyList()) }
     var clock by remember { mutableLongStateOf(nowMillis()) }
     var toast by remember { mutableStateOf<String?>(null) }
+    // Films et séries : un autre lecteur (VLC…) pour les fichiers que le lecteur intégré ne sait pas ouvrir
+    val externalPlayer = if (channel.type != ItemType.LIVE) rememberExternalPlayer() else null
     var resumed by remember(channel) { mutableStateOf(false) }
     var recorded by remember(channel) { mutableStateOf(false) }
 
@@ -182,6 +191,14 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
             bannerVisible = true
             bannerKey++
         }
+    }
+
+    /** Ouvre le film / l'épisode dans VLC (ou un autre lecteur), à la position actuelle ou enregistrée. */
+    fun openExternal(ext: ExternalPlayer) {
+        val req = request ?: return
+        val position = controller.positionMs.takeIf { it > 0 } ?: state.library.position(resumeKey) ?: 0L
+        if (controller.isPlaying) controller.togglePause()
+        if (!ext.open(req, position)) toast = "Aucun lecteur vidéo n'a pu ouvrir ce fichier"
     }
 
     fun openPanel(groups: Boolean) {
@@ -369,6 +386,14 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
             toast = null
         }
     }
+    // DNS chiffré des réglages injoignable (bloqué par un VPN comme DNSphere) : l'appli est passée
+    // sur le DNS de l'appareil. On le signale une fois par lancement, dans la barre du lecteur.
+    LaunchedEffect(status) {
+        if (!dnsFallbackNoticed && status != PlayerStatus.Loading && secureDnsFallback()) {
+            dnsFallbackNoticed = true
+            toast = "DNS chiffré injoignable : DNS de l'appareil utilisé (Réglages → Réseau)"
+        }
+    }
     // (les commandes restent affichées tant qu'un film est en pause)
     LaunchedEffect(overlayVisible, interaction, status, controller.isPlaying) {
         if (playerOverlay && overlayVisible && status == PlayerStatus.Playing && (live || controller.isPlaying)) {
@@ -442,7 +467,12 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
             val s = status
             when {
                 reconnecting -> LoadingBox("Reconnexion… (${autoRetries + 1}/$MAX_AUTO_RETRIES)")
-                s is PlayerStatus.Error -> ErrorBox(s.message, onRetry = { autoRetries = 0; retry++ })
+                s is PlayerStatus.Error -> ErrorBox(
+                    s.message,
+                    onRetry = { autoRetries = 0; retry++ },
+                    secondaryLabel = externalPlayer?.label,
+                    onSecondary = externalPlayer?.let { ext -> { openExternal(ext) } },
+                )
                 s == PlayerStatus.Ended && live -> ErrorBox("Le flux s'est arrêté", onRetry = { autoRetries = 0; retry++ })
                 s == PlayerStatus.Ended -> EndCard(
                     nextLabel = if (channel.type == ItemType.EPISODE && hasNext) playlist[index + 1].name else null,
@@ -493,6 +523,8 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
                 state.settings.update { it.copy(audioDescription = enable) }
                 toast = if (enable) "Audiodescription activée" else "Audiodescription désactivée"
             },
+            onExternal = externalPlayer?.let { ext -> { openExternal(ext) } },
+            externalLabel = externalPlayer?.label,
             onInteract = { interaction++ },
         )
     }
@@ -721,6 +753,8 @@ private fun PlayerTopBar(
     onFullscreen: (() -> Unit)?,
     onChannels: (() -> Unit)?,
     onAudioDescription: () -> Unit,
+    onExternal: (() -> Unit)?,
+    externalLabel: String?,
     onInteract: () -> Unit,
 ) {
     Row(
@@ -835,6 +869,12 @@ private fun PlayerTopBar(
                 onSelect = { id -> id?.toFloatOrNull()?.let(controller::changeSpeed) },
                 onOpen = onInteract,
             )
+        }
+        // Films et séries : ouvrir dans VLC (ou un autre lecteur) si celui-ci n'y arrive pas
+        if (onExternal != null && externalLabel != null) {
+            HintIconButton(externalLabel, onClick = onExternal) {
+                Icon(AppIcons.OpenExternal, contentDescription = externalLabel, tint = Cm.Text)
+            }
         }
         HintIconButton("Format d'image : $aspectLabel", onClick = onAspect) {
             Icon(AppIcons.Aspect, contentDescription = "Format d'image : $aspectLabel", tint = Cm.Text)
