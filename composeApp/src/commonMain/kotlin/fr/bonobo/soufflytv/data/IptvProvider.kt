@@ -50,7 +50,9 @@ interface IptvProvider {
      */
     suspend fun replayProgrammes(channel: Channel): List<Programme> {
         val now = nowMillis()
-        return epg(channel).filter { isReplayable(channel, it, now) }
+        val known = epg(channel).filter { isReplayable(channel, it, now) }
+        // Liste M3U (catchup) : jours sans guide → créneaux d'une heure, le lien se fait par heure de début
+        return (known + replayTimeSlots(channel, known, now) { fr.bonobo.soufflytv.platform.formatDay(it) }).sortedBy { it.start }
     }
 
     /** Lien de lecture d'un replay ([replay] vient de [replayOf]). */

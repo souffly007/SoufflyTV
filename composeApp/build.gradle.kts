@@ -3,8 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 // Version de SoufflyTV, la même pour Android et pour les installeurs PC (à changer ici seulement)
-val appVersion = "0.9.25"
-val appVersionCode = 52
+val appVersion = "0.10.0"
+val appVersionCode = 53
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -50,6 +50,8 @@ kotlin {
             implementation(libs.media3.ui)
             // Son AC3 / E-AC3 / DTS / TrueHD des films et séries sur les appareils sans décodeur Dolby
             implementation(libs.media3.ffmpeg.decoder)
+            // VLC inclus dans l'appli : moteur « VLC » ou relais automatique quand Media3 ne lit pas un fichier
+            implementation(libs.libvlc.android)
             // DNS sécurisé : la vidéo passe par OkHttp quand il est activé
             implementation(libs.media3.datasource.okhttp)
             implementation(libs.okhttp)
@@ -93,6 +95,7 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = appVersionCode
         versionName = appVersion
+        // Processeurs : voir chaque APK ci-dessous (libVLC pèse environ 30 Mo par type de processeur)
     }
     buildFeatures {
         buildConfig = true
@@ -107,6 +110,10 @@ android {
             buildConfigField("boolean", "IS_TV", "false")
             manifestPlaceholders["leanbackRequired"] = "false"
             manifestPlaceholders["touchscreenRequired"] = "true"
+            // Smartphones et tablettes récents : 64 bits seulement (APK deux fois plus léger avec libVLC)
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
         }
         create("tv") {
             dimension = "appareil"
@@ -114,6 +121,10 @@ android {
             buildConfigField("boolean", "IS_TV", "true")
             manifestPlaceholders["leanbackRequired"] = "true"
             manifestPlaceholders["touchscreenRequired"] = "false"
+            // Télés et boîtiers : beaucoup tournent encore en 32 bits, on garde les deux
+            ndk {
+                abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+            }
         }
     }
     signingConfigs {
@@ -130,6 +141,13 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/INDEX.LIST"
+        }
+        jniLibs {
+            // libVLC et le décodeur FFmpeg peuvent embarquer chacun la même bibliothèque C++
+            pickFirsts += "**/libc++_shared.so"
+            // Bibliothèques natives compressées dans l'APK : environ 40 % de moins à télécharger
+            // (Android les décompresse à l'installation)
+            useLegacyPackaging = true
         }
     }
     buildTypes {

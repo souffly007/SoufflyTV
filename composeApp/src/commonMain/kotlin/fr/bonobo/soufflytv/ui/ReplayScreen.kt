@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.ui
 
+import fr.bonobo.soufflytv.data.REPLAY_SLOT_TITLE
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -249,6 +250,15 @@ private fun ReplayProgrammes(model: BrowserModel, group: ChannelGroup, modifier:
             }
         }
         val list = day?.let { byDay[it] }.orEmpty()
+        // Jour sans programme du fournisseur : créneaux d'une heure (voir replayTimeSlots)
+        if (list.isNotEmpty() && list.all { it.title == REPLAY_SLOT_TITLE }) {
+            Text(
+                "Le fournisseur n'a pas envoyé le programme de ce jour : choisissez l'heure à revoir.",
+                color = Cm.TextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+            )
+        }
         when {
             loading -> LoadingBox("Chargement des émissions…")
             list.isEmpty() -> EmptyHint("Pas d'émission en replay pour cette chaîne pour le moment.")

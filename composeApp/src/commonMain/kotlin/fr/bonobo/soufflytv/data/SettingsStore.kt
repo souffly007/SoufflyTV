@@ -8,6 +8,7 @@ import fr.bonobo.soufflytv.platform.readAppFile
 import fr.bonobo.soufflytv.platform.writeAppFile
 import fr.bonobo.soufflytv.player.AspectMode
 import fr.bonobo.soufflytv.player.BufferMode
+import fr.bonobo.soufflytv.player.PlayerEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -59,6 +60,11 @@ data class Settings(
     val epgRefreshHours: Int = 6,
     /** Rappels : prévenir tant de minutes avant le début de l'émission. */
     val reminderMinutes: Int = 2,
+    /** Android : moteur de lecture par rubrique (intégré, VLC, ou automatique = VLC si l'intégré échoue). */
+    val engineLive: PlayerEngine = PlayerEngine.AUTO,
+    val engineMovies: PlayerEngine = PlayerEngine.AUTO,
+    val engineSeries: PlayerEngine = PlayerEngine.AUTO,
+    val engineReplay: PlayerEngine = PlayerEngine.AUTO,
 )
 
 /** Taille du texte : petite TV, TV vue de loin, grand écran de PC… */

@@ -55,6 +55,7 @@ import fr.bonobo.soufflytv.platform.isAndroid
 import fr.bonobo.soufflytv.platform.isTvBuild
 import fr.bonobo.soufflytv.player.AspectMode
 import fr.bonobo.soufflytv.player.BufferMode
+import fr.bonobo.soufflytv.player.PlayerEngine
 import fr.bonobo.soufflytv.ui.theme.Cm
 
 @Composable
@@ -82,6 +83,20 @@ fun SettingsScreen(state: AppState) {
                             state.settings.update { it.copy(buffer = mode) }
                         }
                     }
+                }
+                if (isAndroid) {
+                    Text("Moteur de lecture", color = Cm.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
+                    Text(
+                        "Automatique : le lecteur intégré, et VLC (inclus dans l'appli) tout seul s'il ne sait pas lire le fichier. " +
+                            "Choisissez VLC pour une rubrique dont les vidéos ne passent pas bien",
+                        color = Cm.TextMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                    EngineRow("TV en direct", settings.engineLive) { e -> state.settings.update { it.copy(engineLive = e) } }
+                    EngineRow("Films", settings.engineMovies) { e -> state.settings.update { it.copy(engineMovies = e) } }
+                    EngineRow("Séries", settings.engineSeries) { e -> state.settings.update { it.copy(engineSeries = e) } }
+                    EngineRow("Replay", settings.engineReplay) { e -> state.settings.update { it.copy(engineReplay = e) } }
                 }
                 Text("Format d'image par défaut", color = Cm.Text, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
                 FlowRow(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -347,6 +362,22 @@ private class SettingsRubric(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val content: @Composable () -> Unit,
 )
+
+/** Une rubrique (TV en direct, Films…) et ses trois moteurs au choix. */
+@Composable
+private fun EngineRow(label: String, selected: PlayerEngine, onSelect: (PlayerEngine) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Cm.Text, fontSize = 14.sp, modifier = Modifier.width(120.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayerEngine.entries.forEach { engine ->
+                Pill(engine.label, selected = selected == engine) { onSelect(engine) }
+            }
+        }
+    }
+}
 
 /**
  * Réseau : DNS sécurisé (Cloudflare, Quad9, Google) et test sur les serveurs des comptes enregistrés,

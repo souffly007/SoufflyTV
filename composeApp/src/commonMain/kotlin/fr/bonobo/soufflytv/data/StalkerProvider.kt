@@ -522,11 +522,17 @@ class StalkerProvider(
         fun items(js: JsonElement?): List<JsonObject> =
             if (js is JsonObject && js["data"] != null) js["data"].asObjects() else js.asObjects()
 
-        var list = parse(items(apiOrNull(listOf("type" to "epg", "action" to "get_all_program_for_ch", "ch_id" to chId))))
-        if (list.isEmpty()) {
+        val all = parse(items(apiOrNull(listOf("type" to "epg", "action" to "get_all_program_for_ch", "ch_id" to chId))))
+        // Beaucoup de portails ne renvoient ici que la journée en cours : les jours absents de la
+        // réponse sont demandés un par un (sinon, le replay restait bloqué sur « Aujourd'hui »).
+        val dayOf = { ms: Long -> fr.bonobo.soufflytv.platform.formatZoned(ms, null, "yyyy-MM-dd") }
+        val covered = all.mapTo(HashSet()) { dayOf(it.start) }
+        var list = all
+        run {
             val found = ArrayList<Programme>()
             for (day in 0 until channel.archiveDays.coerceAtMost(7)) {
-                val date = fr.bonobo.soufflytv.platform.formatZoned(now - day * 24 * HOUR_MS, null, "yyyy-MM-dd")
+                val date = dayOf(now - day * 24 * HOUR_MS)
+                if (date in covered) continue
                 for (page in 1..10) {
                     val js = apiOrNull(
                         listOf("type" to "epg", "action" to "get_simple_data_table", "ch_id" to chId, "date" to date, "p" to page.toString())
@@ -539,7 +545,7 @@ class StalkerProvider(
                     if (total == null || perPage == null || page * perPage >= total) break
                 }
             }
-            list = found
+            list = all + found
         }
         list = list.filter { it.id != null }.distinctBy { it.start }.sortedBy { it.start }
         replayCache[chId] = now to list

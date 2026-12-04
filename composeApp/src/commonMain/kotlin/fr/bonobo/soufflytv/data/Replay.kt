@@ -22,6 +22,32 @@ fun isReplayable(channel: Channel, programme: Programme, now: Long): Boolean =
         programme.start < now - 60_000 &&
         programme.start >= now - channel.archiveDays * DAY_MS
 
+/** Titre des créneaux horaires proposés quand le fournisseur ne donne pas le programme d'un jour. */
+const val REPLAY_SLOT_TITLE = "Sans programme · créneau d'une heure"
+
+/**
+ * Créneaux d'une heure pour les jours d'archive sans programme (fournisseur qui ne l'envoie pas) :
+ * on peut ainsi relire n'importe quel moment de la période gardée. Seulement pour les comptes dont le
+ * replay se demande par heure de début (Xtream, M3U), pas Stalker (il faut l'identifiant de l'émission).
+ * [known] : émissions déjà connues ; leurs jours ([dayOf]) ne reçoivent pas de créneaux.
+ */
+fun replayTimeSlots(channel: Channel, known: List<Programme>, now: Long, dayOf: (Long) -> String): List<Programme> {
+    if (channel.archiveDays <= 0) return emptyList()
+    val coveredDays = known.mapTo(HashSet()) { dayOf(it.start) }
+    val hour = 60 * 60_000L
+    // toute la période gardée par le fournisseur (15 jours chez certains), au-delà du programme qu'il envoie
+    val oldest = now - channel.archiveDays.coerceAtMost(30) * DAY_MS
+    val slots = ArrayList<Programme>()
+    var start = (now / hour) * hour - hour // dernière heure entièrement passée
+    while (start >= oldest) {
+        if (dayOf(start) !in coveredDays) {
+            slots += Programme(start, start + hour, REPLAY_SLOT_TITLE)
+        }
+        start -= hour
+    }
+    return slots
+}
+
 /** Copie de la chaîne qui représente le replay d'une émission (lue comme un film par le lecteur). */
 fun Channel.replayOf(programme: Programme): Channel = copy(
     id = "$id@${programme.start / 1000}",

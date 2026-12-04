@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.bonobo.soufflytv.AppState
+import fr.bonobo.soufflytv.Screen
 import fr.bonobo.soufflytv.data.hostOf
 import fr.bonobo.soufflytv.data.isValidMac
 import fr.bonobo.soufflytv.data.newId
@@ -171,6 +172,8 @@ fun AddSourceScreen(state: AppState, editing: Source?) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (editing == null) {
+                    // Plus simple qu'à la télécommande : on remplit les champs sur le téléphone
+                    PhoneCard { state.navigate(Screen.Pairing) }
                     SectionLabel("TYPE DE SOURCE")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Kind.entries.forEach { k ->
@@ -320,6 +323,31 @@ fun AddSourceScreen(state: AppState, editing: Source?) {
                     fontSize = 12.sp,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PhoneCard(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .border(1.dp, Cm.CyanDeep, shape)
+            .background(Cm.CyanGlow, shape)
+            .tvClickable(shape = shape, onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(AppIcons.Phone, contentDescription = null, tint = Cm.Cyan, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Depuis un téléphone", color = Cm.Cyan, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Scanne un QR code et remplis les champs sur ton téléphone, ou envoie une playlist ou une sauvegarde",
+                color = Cm.TextMuted,
+                fontSize = 12.sp,
+            )
         }
     }
 }

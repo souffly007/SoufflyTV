@@ -15,6 +15,7 @@ import fr.bonobo.soufflytv.data.createHttpClient
 import fr.bonobo.soufflytv.ui.AddSourceScreen
 import fr.bonobo.soufflytv.ui.BrowserScreen
 import fr.bonobo.soufflytv.ui.ManageCategoriesScreen
+import fr.bonobo.soufflytv.ui.PairingScreen
 import fr.bonobo.soufflytv.ui.MovieScreen
 import fr.bonobo.soufflytv.ui.PlayerScreen
 import fr.bonobo.soufflytv.ui.SeriesScreen
@@ -57,6 +58,7 @@ fun App(state: AppState) {
                         is Screen.Series -> SeriesScreen(state, screen.source, screen.series)
                         is Screen.Movie -> MovieScreen(state, screen.source, screen.channels, screen.index)
                         is Screen.ManageCategories -> ManageCategoriesScreen(state, screen.source, screen.section)
+                        Screen.Pairing -> PairingScreen(state)
                         is Screen.Player -> Unit
                     }
                 }

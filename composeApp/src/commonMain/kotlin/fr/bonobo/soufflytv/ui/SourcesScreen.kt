@@ -23,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,7 +76,10 @@ fun SourcesScreen(state: AppState) {
 
         when {
             !state.loaded -> LoadingBox("Chargement…")
-            sources.isEmpty() -> EmptyState(onAdd = { state.navigate(Screen.AddSource()) })
+            sources.isEmpty() -> EmptyState(
+                onAdd = { state.navigate(Screen.AddSource()) },
+                onPhone = { state.navigate(Screen.Pairing) },
+            )
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(vertical = 16.dp),
@@ -180,7 +184,7 @@ private fun Header(showAdd: Boolean, onAdd: () -> Unit, onSettings: () -> Unit) 
 }
 
 @Composable
-private fun EmptyState(onAdd: () -> Unit) {
+private fun EmptyState(onAdd: () -> Unit, onPhone: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,6 +212,12 @@ private fun EmptyState(onAdd: () -> Unit) {
             Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Ajouter une source")
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onPhone, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+            Icon(AppIcons.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Depuis un téléphone")
         }
     }
 }

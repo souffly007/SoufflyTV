@@ -23,6 +23,10 @@ import fr.bonobo.soufflytv.model.Channel
 import fr.bonobo.soufflytv.model.ItemType
 import fr.bonobo.soufflytv.model.Section
 import fr.bonobo.soufflytv.model.Source
+import fr.bonobo.soufflytv.data.renamingSources
+import fr.bonobo.soufflytv.data.replacing
+import fr.bonobo.soufflytv.data.sameAccount
+import fr.bonobo.soufflytv.pairing.PairingTarget
 import fr.bonobo.soufflytv.platform.deleteAppFile
 import fr.bonobo.soufflytv.platform.nowMillis
 import fr.bonobo.soufflytv.platform.readAppFile
@@ -50,6 +54,8 @@ sealed interface Screen {
     /** Fiche d'un film ; [channels]/[index] : la liste d'où il vient, transmise au lecteur. */
     data class Movie(val source: Source, val channels: List<Channel>, val index: Int) : Screen
     data class ManageCategories(val source: Source, val section: Section) : Screen
+    /** Ajouter une source depuis un téléphone (QR code + page web locale). */
+    data object Pairing : Screen
     data class Player(val source: Source, val channels: List<Channel>, val index: Int) : Screen
 }
 
@@ -166,6 +172,7 @@ class AppState {
             Screen.Settings -> parental.guard(ParentalLock.SETTINGS, "Ouvrir les réglages") { go(target) }
             is Screen.ManageCategories -> parental.guard(ParentalLock.SETTINGS, "Modifier les filtres") { go(target) }
             is Screen.AddSource -> parental.guard(ParentalLock.ACCOUNTS, "Ajouter ou modifier un compte") { go(target) }
+            Screen.Pairing -> parental.guard(ParentalLock.ACCOUNTS, "Ajouter un compte depuis un téléphone") { go(target) }
             else -> go(target)
         }
     }
@@ -291,9 +298,39 @@ class AppState {
      * Lève [fr.bonobo.soufflytv.data.BackupException] si le fichier ou le mot de passe ne conviennent pas.
      */
     suspend fun importAccounts(text: String, password: String): ImportSummary {
-        val backup = withContext(Dispatchers.Default) { AccountBackupCodec.decode(text, password) }
-        backup.playlists.forEach { (file, content) -> writeAppFile(file, content) }
-        val existing = sources.value.map { it.id }.toSet()
+        val decoded = withContext(Dispatchers.Default) { AccountBackupCodec.decode(text, password) }
+        // Un compte déjà présent sous un autre identifiant (ajouté à la main, ou sauvegarde d'un autre appareil)
+        // est mis à jour à sa place : pas de doublon, et ses favoris restent rattachés au bon compte
+        val current = sources.value
+        val backupIds = decoded.sources.map { it.id }.toSet()
+        val ids = mutableMapOf<String, String>() // identifiant dans la sauvegarde → identifiant ici
+        val keptFiles = mutableMapOf<String, String>() // identifiant ici → fichier playlist déjà présent
+        val skippedFiles = mutableSetOf<String>() // fichiers de la sauvegarde inutiles (même contenu)
+        for (source in decoded.sources) {
+            if (current.any { it.id == source.id }) continue
+            val file = (source as? Source.M3u)?.localFile
+            val content = file?.let { decoded.playlists[it] }
+            val match = current.firstOrNull { sameAccount(it, source) }
+                ?: if (content == null) null else current.filterIsInstance<Source.M3u>().firstOrNull { old ->
+                    old.localFile != null && readAppFile(old.localFile) == content
+                }
+            if (match == null || match.id in backupIds || match.id in ids.values) continue
+            ids[source.id] = match.id
+            val oldFile = (match as? Source.M3u)?.localFile
+            if (file != null && oldFile != null) {
+                keptFiles[match.id] = oldFile
+                skippedFiles += file
+            }
+        }
+        val renamed = decoded.renamingSources(ids)
+        val backup = renamed.copy(
+            sources = renamed.sources.map { s ->
+                val file = keptFiles[s.id]
+                if (file != null && s is Source.M3u) s.copy(localFile = file) else s
+            },
+        )
+        backup.playlists.forEach { (file, content) -> if (file !in skippedFiles) writeAppFile(file, content) }
+        val existing = current.map { it.id }.toSet()
         val updated = backup.sources.count { it.id in existing }
         repository.saveAll(backup.sources)
         // Sauvegarde complète : on ajoute favoris, historique, rappels… et on reprend les réglages,
@@ -320,6 +357,43 @@ class AppState {
         }
         val full = backup.library != null || backup.settings != null
         return ImportSummary(added = backup.sources.size - updated, updated = updated, full = full)
+    }
+
+    // ---------- Appairage depuis un téléphone ----------
+
+    /** Ce que la page web du téléphone a le droit de faire : ajouter des sources, restaurer une sauvegarde. */
+    val pairingTarget: PairingTarget = object : PairingTarget {
+        override suspend fun addSource(source: Source, playlist: String?): Source? {
+            val current = sources.value
+            var existing = current.firstOrNull { sameAccount(it, source) }
+            var toSave = source
+            if (playlist != null && source is Source.M3u) {
+                // playlist envoyée en fichier : même contenu qu'une playlist déjà importée = même source
+                existing = existing ?: current.filterIsInstance<Source.M3u>().firstOrNull { old ->
+                    old.localFile != null && readAppFile(old.localFile) == playlist
+                }
+                val file = (existing as? Source.M3u)?.localFile
+                    ?: "playlist-${source.id}-${nowMillis()}.m3u" // même nommage que l'import depuis l'appareil
+                writeAppFile(file, playlist)
+                toSave = source.copy(localFile = file)
+            }
+            repository.save(existing?.let { toSave.replacing(it) } ?: toSave)
+            return existing
+        }
+
+        override suspend fun restoreBackup(content: String, password: String): String {
+            // la restauration touche aussi favoris et réglages : sur le fil de l'interface, comme depuis l'écran Sauvegarde
+            val summary = withContext(Dispatchers.Main) { importAccounts(content, password) }
+            val total = summary.added + summary.updated
+            return buildString {
+                append("$total compte${if (total > 1) "s" else ""} restauré${if (total > 1) "s" else ""}")
+                if (summary.added > 0 && summary.updated > 0) {
+                    append(" (${summary.added} ajouté${if (summary.added > 1) "s" else ""}, ")
+                    append("${summary.updated} mis à jour)")
+                }
+                if (summary.full) append(", avec favoris, historique, filtres, rappels et réglages")
+            }
+        }
     }
 
     /** Sauvegarde déposée en ligne (pratique pour une TV sans explorateur de fichiers). */

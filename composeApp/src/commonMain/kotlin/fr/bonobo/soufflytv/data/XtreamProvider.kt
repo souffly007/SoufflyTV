@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.data
 
+import fr.bonobo.soufflytv.platform.formatDay
 import fr.bonobo.soufflytv.model.Category
 import fr.bonobo.soufflytv.model.Channel
 import fr.bonobo.soufflytv.model.ItemType
@@ -464,7 +465,9 @@ class XtreamProvider(
             val programme = Programme(start, stop, title, decodeBase64OrRaw(o.s("description")))
             programme.takeIf { (archived == null || archived == "1") && isReplayable(channel, it, now) }
         }.distinctBy { it.start }.sortedBy { it.start }
-        val list = fromTable.ifEmpty { epg(channel).filter { isReplayable(channel, it, now) } }
+        val known = fromTable.ifEmpty { epg(channel).filter { isReplayable(channel, it, now) } }
+        // Jours sans programme (fournisseur qui n'envoie que la journée en cours…) : créneaux d'une heure
+        val list = (known + replayTimeSlots(channel, known, now, ::formatDay)).sortedBy { it.start }
         replayCache[streamId] = now to list
         return list
     }

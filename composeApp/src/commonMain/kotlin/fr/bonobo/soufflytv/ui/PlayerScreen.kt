@@ -484,7 +484,17 @@ fun PlayerScreen(state: AppState, screen: Screen.Player) {
                     VideoPlayer(
                         request = req,
                         controller = controller,
-                        options = PlayerOptions(live = live, buffer = settings.buffer, autoFrameRate = settings.autoFrameRate),
+                        options = PlayerOptions(
+                            live = live,
+                            buffer = settings.buffer,
+                            autoFrameRate = settings.autoFrameRate,
+                            engine = when {
+                                channel.isReplay -> settings.engineReplay
+                                channel.type == ItemType.LIVE -> settings.engineLive
+                                channel.type == ItemType.MOVIE -> settings.engineMovies
+                                else -> settings.engineSeries
+                            },
+                        ),
                         modifier = Modifier.fillMaxSize(),
                         onStatus = { status = it },
                     )
@@ -777,7 +787,7 @@ private fun PlayerTopBar(
             )
             val hint = LocalHintSink.current?.text
             Text(
-                hint ?: toast ?: "${statusLabel(status)}  ·  $position",
+                hint ?: toast ?: "${statusLabel(status)}  ·  $position" + (controller.engineLabel?.let { "  ·  $it" } ?: ""),
                 style = MonoLabel,
                 color = when {
                     hint != null || toast != null -> Cm.Cyan

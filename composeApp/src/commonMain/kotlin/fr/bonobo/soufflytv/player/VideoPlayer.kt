@@ -34,11 +34,24 @@ enum class BufferMode(val label: String) {
     HIGH("Élevé"),
 }
 
+/**
+ * Moteur de lecture sur Android (sur PC, c'est toujours VLC).
+ *  - AUTO : lecteur intégré (Media3), et VLC tout seul s'il ne sait pas ouvrir le fichier ou le format.
+ *  - BUILTIN : lecteur intégré seulement. VLC : VLC (libVLC, inclus dans l'appli) seulement.
+ */
+enum class PlayerEngine(val label: String) {
+    AUTO("Automatique"),
+    BUILTIN("Intégré"),
+    VLC("VLC"),
+}
+
 data class PlayerOptions(
     val live: Boolean,
     val buffer: BufferMode,
     /** TV : passer l'écran à la fréquence de la vidéo (AFR). */
     val autoFrameRate: Boolean = false,
+    /** Moteur choisi pour cette rubrique (Android). */
+    val engine: PlayerEngine = PlayerEngine.AUTO,
 )
 
 /** AFR : rend le mode d'affichage d'origine (à la sortie du lecteur). */
@@ -123,6 +136,9 @@ class PlayerController {
     var onSurfaceActivity: (() -> Unit)? = null
     /** Ordinateur : double-clic sur la vidéo. */
     var onSurfaceDoubleClick: (() -> Unit)? = null
+
+    /** Moteur réellement utilisé (« VLC » quand libVLC lit la vidéo sur Android), ou null. */
+    var engineLabel by mutableStateOf<String?>(null)
 
     /** Volume en % (−1 = inconnu), affiché par le réglage du son du lecteur. */
     var volumePercent by mutableIntStateOf(-1)

@@ -11,7 +11,9 @@ L'utilisateur ajoute ses propres sources :
 | **Xtream Codes** | Serveur, identifiant, mot de passe (ou un lien `get.php?username=…` complet) |
 | **Portail Stalker / Ministra** | URL du portail (`http://hôte:port/c/`) + adresse MAC |
 
-Licence : **GPL v3**. Aucune dépendance propriétaire (Compose, Ktor, Coil, Media3 : Apache 2.0 ; vlcj, décodeur FFmpeg Jellyfin : GPL v3).
+Licence : **GPL v3**. Aucune dépendance propriétaire (Compose, Ktor, Coil, Media3 : Apache 2.0 ; vlcj, décodeur FFmpeg Jellyfin : GPL v3 ; libVLC Android : LGPL 2.1+).
+
+Android : deux moteurs de lecture au choix par rubrique (Réglages → Lecture) : le lecteur intégré (Media3) et **VLC inclus dans l'appli** (libVLC). En « Automatique », VLC prend le relais tout seul quand le lecteur intégré ne sait pas ouvrir un fichier. APK pour processeurs ARM (armeabi-v7a, arm64-v8a).
 
 ## Architecture
 
@@ -114,7 +116,7 @@ l'utilisateur, sans droits administrateur, avec raccourci et entrée dans le men
 
 **Sans PC Windows : GitHub Actions** (`.github/workflows/release.yml`)
 ```bash
-git tag v0.9.25 && git push origin v0.9.25
+git tag v0.10.0 && git push origin v0.10.0
 ```
 → une « Release » GitHub avec `SoufflyTV-x.y.z.msi`, `SoufflyTV-x.y.z.exe`, et les APK TV + smartphone
 (signés si les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` sont définis).

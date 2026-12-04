@@ -14,7 +14,10 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -52,7 +55,12 @@ import fr.bonobo.soufflytv.platform.findActivity
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-@OptIn(UnstableApi::class)
+/**
+ * Deux moteurs sur Android, au choix par rubrique (Réglages → Lecture) :
+ *  - Media3 (intégré) : le plus léger, décodage matériel, AFR ;
+ *  - libVLC (VLC inclus dans l'appli) : lit presque tout (MKV atypiques, AVI, RTSP…).
+ * En « Automatique », Media3 d'abord, et VLC tout seul si Media3 ne sait pas ouvrir le fichier ou le format.
+ */
 @Composable
 actual fun VideoPlayer(
     request: StreamRequest,
@@ -61,7 +69,33 @@ actual fun VideoPlayer(
     modifier: Modifier,
     onStatus: (PlayerStatus) -> Unit,
 ) {
+    var useVlc by remember(request, options.engine) {
+        mutableStateOf(options.engine == PlayerEngine.VLC || needsVlc(request.url))
+    }
+    SideEffect { controller.engineLabel = if (useVlc) "VLC" else null }
+    if (useVlc) {
+        VlcVideoPlayer(request, controller, options, modifier, onStatus)
+    } else {
+        Media3VideoPlayer(
+            request, controller, options, modifier, onStatus,
+            // Automatique : fichier ou format que Media3 ne sait pas lire → on relance avec VLC
+            onUnsupported = if (options.engine == PlayerEngine.AUTO) ({ useVlc = true }) else null,
+        )
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun Media3VideoPlayer(
+    request: StreamRequest,
+    controller: PlayerController,
+    options: PlayerOptions,
+    modifier: Modifier,
+    onStatus: (PlayerStatus) -> Unit,
+    onUnsupported: (() -> Unit)?,
+) {
     val context = LocalContext.current
+    val currentOnUnsupported by rememberUpdatedState(onUnsupported)
     val currentOnStatus by rememberUpdatedState(onStatus)
     val player = remember(request) { buildPlayer(context, request, options) }
 
@@ -93,6 +127,11 @@ actual fun VideoPlayer(
                     // Direct trop en retard : on se recale sur le bord du live
                     player.seekToDefaultPosition()
                     player.prepare()
+                    return
+                }
+                val fallback = currentOnUnsupported
+                if (fallback != null && isFormatProblem(error)) {
+                    fallback() // VLC prend le relais (les erreurs réseau ou HTTP, elles, restent affichées)
                     return
                 }
                 currentOnStatus(PlayerStatus.Error(describe(error, request.url)))
@@ -335,6 +374,24 @@ private fun selectTrack(player: ExoPlayer, type: Int, id: String) {
         .build()
 }
 
+/** Erreur due au fichier ou au format (VLC a ses chances), pas au réseau ni au fournisseur. */
+private fun isFormatProblem(error: PlaybackException): Boolean = when (error.errorCode) {
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+    PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
+    PlaybackException.ERROR_CODE_UNSPECIFIED,
+    -> true
+    else -> false
+}
+
 /*
  * Messages d'erreur : en clair, avec ce qui a coincé (type de fichier, format) et le code entre
  * parenthèses, pour que les utilisateurs puissent le donner sur le forum.
@@ -411,8 +468,11 @@ private fun describe(error: PlaybackException, url: String): String {
     return when (error.errorCode) {
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
             val http = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
-            if (http == 403) "Le fournisseur refuse le flux (HTTP 403). $VPN_HINT"
-            else "Le serveur refuse le flux (erreur HTTP${http?.let { " $it" } ?: ""})"
+            when (http) {
+                403 -> "Le fournisseur refuse le flux (HTTP 403). $VPN_HINT"
+                404 -> "Introuvable chez le fournisseur (HTTP 404) : vidéo retirée, ou émission absente de ses archives de replay"
+                else -> "Le serveur refuse le flux (erreur HTTP${http?.let { " $it" } ?: ""})"
+            }
         }
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Flux injoignable (réseau)"
@@ -446,7 +506,7 @@ private fun describe(error: PlaybackException, url: String): String {
 actual fun restoreDisplayMode() = FrameRateSwitcher.restore()
 
 /** Volume « média » du système, en %. */
-private fun mediaVolumePercent(context: Context): Int? {
+internal fun mediaVolumePercent(context: Context): Int? {
     val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
     val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
     if (max <= 0) return null

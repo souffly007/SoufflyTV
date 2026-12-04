@@ -238,7 +238,7 @@ internal fun LivePreview(state: AppState, model: BrowserModel, channel: Channel,
                     VideoPlayer(
                         request = req,
                         controller = controller,
-                        options = PlayerOptions(live = true, buffer = state.settings.value.buffer),
+                        options = PlayerOptions(live = true, buffer = state.settings.value.buffer, engine = state.settings.value.engineLive),
                         modifier = Modifier.fillMaxSize(),
                         onStatus = { status = it },
                     )
