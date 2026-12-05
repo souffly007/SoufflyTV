@@ -37,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +52,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -118,11 +121,24 @@ private fun BrowserContent(state: AppState, source: Source, model: BrowserModel)
             // Grand écran : barre latérale (Recherche, Accueil, TV, Guide, Replay, Films, Séries, Réglages, compte)
             // et, à droite, l'accueil de contenus ou la rubrique choisie
             val remote = remoteNavigation()
+            // À la télécommande, la barre repliée (icônes) se déplie quand on y entre :
+            // le contenu glisse alors vers la droite au lieu de passer dessous
+            var railOpen by remember { mutableStateOf(false) }
+            val contentShift = animateDpAsState(
+                targetValue = if (remote && railOpen) RAIL_EXPANDED - RAIL_COLLAPSED else 0.dp,
+                animationSpec = tween(durationMillis = 200),
+                label = "glissement du contenu",
+            )
             Box(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxSize()) {
-                    // À la télécommande, la barre repliée (icônes) se déplie par-dessus le contenu
                     Spacer(Modifier.width(if (remote) RAIL_COLLAPSED else RAIL_EXPANDED).fillMaxHeight())
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                    // Simple déplacement à l'affichage (pas de nouvelle mise en page) : fluide même sur une petite box
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .graphicsLayer { translationX = contentShift.value.toPx() },
+                    ) {
                         val error = model.error
                         val extra = model.extraPage
                         when {
@@ -142,6 +158,7 @@ private fun BrowserContent(state: AppState, source: Source, model: BrowserModel)
                     source = source,
                     model = model,
                     remote = remote,
+                    onOpenChange = { railOpen = it },
                     onAccounts = { state.home() },
                     onManage = manage,
                     onSettings = { state.navigate(Screen.Settings) },
@@ -300,11 +317,13 @@ private fun SideRail(
     source: Source,
     model: BrowserModel,
     remote: Boolean,
+    onOpenChange: (Boolean) -> Unit,
     onAccounts: () -> Unit,
     onManage: () -> Unit,
     onSettings: () -> Unit,
 ) {
     var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(hasFocus) { onOpenChange(hasFocus) }
     val expanded = !remote || hasFocus
     // Télécommande, à l'ouverture de l'appli : le sélecteur part sur « Accueil »
     val homeFocus = remember { FocusRequester() }

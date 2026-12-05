@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +49,16 @@ import fr.bonobo.soufflytv.platform.checkDns
 import fr.bonobo.soufflytv.data.serverHost
 import fr.bonobo.soufflytv.data.DnsMode
 import fr.bonobo.soufflytv.data.DnsCheck
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import fr.bonobo.soufflytv.data.FocusColor
 import fr.bonobo.soufflytv.platform.isAndroid
 import fr.bonobo.soufflytv.platform.isTvBuild
+import fr.bonobo.soufflytv.platform.isLaunchAtBoot
+import fr.bonobo.soufflytv.platform.launchAtBootProblem
+import fr.bonobo.soufflytv.platform.launchAtBootSupported
+import fr.bonobo.soufflytv.platform.setLaunchAtBoot
 import fr.bonobo.soufflytv.player.AspectMode
 import fr.bonobo.soufflytv.player.BufferMode
 import fr.bonobo.soufflytv.player.PlayerEngine
@@ -106,6 +112,7 @@ fun SettingsScreen(state: AppState) {
                         }
                     }
                 }
+                if (launchAtBootSupported) LaunchAtBootRow()
                 SwitchRow(
                     "Démarrer sur la dernière chaîne",
                     "À l'ouverture, relance directement la dernière chaîne en direct regardée",
@@ -734,3 +741,45 @@ private fun ParentalSection(state: AppState) {
         )
     }
 }
+
+/**
+ * Android : SoufflyTV s'ouvre tout seul quand l'appareil démarre. Réglage propre à l'appareil
+ * (pas dans les sauvegardes). Si une autorisation manque, la marche à suivre s'affiche dessous.
+ */
+@Composable
+private fun LaunchAtBootRow() {
+    var enabled by remember { mutableStateOf(isLaunchAtBoot()) }
+    var problem by remember { mutableStateOf(launchAtBootProblem()) }
+    // l'autorisation se donne dans un écran d'Android : on revérifie au retour
+    LaunchedEffect(enabled) {
+        while (enabled) {
+            problem = launchAtBootProblem()
+            if (problem == null) break
+            delay(1_500)
+        }
+        if (!enabled) problem = null
+    }
+    SwitchRow(
+        "Lancer au démarrage de l'appareil",
+        if (isTvBuild) {
+            "SoufflyTV s'ouvre tout seul quand la box démarre (après un redémarrage ou une coupure de courant). " +
+                "Le bouton Accueil de la télécommande ramène toujours au menu de la box"
+        } else {
+            "SoufflyTV s'ouvre tout seul quand l'appareil démarre"
+        },
+        enabled,
+    ) { v ->
+        setLaunchAtBoot(v)
+        enabled = isLaunchAtBoot()
+        problem = launchAtBootProblem()
+    }
+    problem?.let {
+        Text(
+            it,
+            color = Cm.Error,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+        )
+    }
+}
+

@@ -197,6 +197,28 @@ tasks.register("releaseApks") {
     }
 }
 
+/**
+ * Version portable Windows : le dossier de l'appli (SoufflyTV.exe, Java, libVLC) dans un zip,
+ * avec portable.txt qui garde les données dans « data » à côté de l'exe.
+ *   gradlew.bat :composeApp:packagePortableZip   (sous Windows, après windows\prepare-vlc.ps1)
+ */
+tasks.register<Zip>("packagePortableZip") {
+    group = "souffly"
+    description = "Construit SoufflyTV-windows-portable-<version>.zip (à lancer sous Windows)."
+    dependsOn("createDistributable")
+    onlyIf("la version portable se construit sous Windows") {
+        System.getProperty("os.name").lowercase().contains("win")
+    }
+    archiveFileName.set("SoufflyTV-windows-portable-$appVersion.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("compose/binaries/main/portable"))
+    into("SoufflyTV") {
+        from(layout.buildDirectory.dir("compose/binaries/main/app/SoufflyTV"))
+        from(rootProject.file("windows/portable.txt"))
+        from(rootProject.file("LICENSE"))
+    }
+    doLast { println("\nVersion portable prête : " + archiveFile.get().asFile.path) }
+}
+
 compose.desktop {
     application {
         mainClass = "fr.bonobo.soufflytv.MainKt"

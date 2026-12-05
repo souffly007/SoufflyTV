@@ -1,4 +1,4 @@
-﻿# Construit les installeurs Windows de SoufflyTV (.msi et .exe), libVLC comprise.
+﻿# Construit les installeurs Windows de SoufflyTV (.msi et .exe) et la version portable (.zip), libVLC comprise.
 #
 #   powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1
 #
@@ -46,10 +46,10 @@ if (-not $hasSdk) {
 & (Join-Path $PSScriptRoot "prepare-vlc.ps1")
 
 # --- Installeurs ---
-& .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe
+& .\gradlew.bat :composeApp:packageMsi :composeApp:packageExe :composeApp:packagePortableZip
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $out = Join-Path $root "composeApp\build\compose\binaries\main"
 Write-Host ""
-Write-Host "Installeurs prêts :" -ForegroundColor Green
-Get-ChildItem -Path $out -Recurse -Include *.msi, *.exe | ForEach-Object { Write-Host "  $($_.FullName)" }
+Write-Host "Installeurs et version portable prêts :" -ForegroundColor Green
+Get-ChildItem -Path $out -Recurse -Include *.msi, *.exe, *.zip | ForEach-Object { Write-Host "  $($_.FullName)" }

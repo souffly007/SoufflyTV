@@ -25,11 +25,11 @@ import kotlinx.serialization.json.put
 
 /** Ce que l'appairage a le droit de faire dans l'application. */
 interface PairingTarget {
-    /**
-     * Enregistre une source ; [playlist] : contenu d'une playlist M3U envoyée en fichier (copiée dans le dossier privé).
-     * Renvoie la source existante remplacée (même compte ou même playlist), null si c'est un ajout.
-     */
-    suspend fun addSource(source: Source, playlist: String?): Source?
+    /** Enregistre une nouvelle source. */
+    suspend fun addSource(source: Source)
+
+    /** Copie une playlist M3U reçue dans le dossier privé ; renvoie le nom du fichier interne. */
+    suspend fun storePlaylist(sourceId: String, content: String): String
 
     /** Restaure une sauvegarde SoufflyTV ; renvoie le message à afficher ou lève une exception lisible. */
     suspend fun restoreBackup(content: String, password: String): String
@@ -129,7 +129,6 @@ class PairingSession(
     private suspend fun addSource(body: JsonObject): PairingResponse {
         val id = newId()
         val name = body.str("name")
-        var playlist: String? = null
         val source: Source = when (body.str("type")) {
             "m3u" -> {
                 val userAgent = body.str("userAgent")
@@ -140,8 +139,8 @@ class PairingSession(
                         return error(400, "Ce fichier n'est pas une playlist M3U")
                     }
                     val fileName = body.str("fileName") ?: "playlist.m3u"
-                    playlist = content
-                    Source.M3u(id, name ?: fileName.substringBeforeLast('.'), "", userAgent, epg, null, fileName)
+                    val stored = target.storePlaylist(id, content)
+                    Source.M3u(id, name ?: fileName.substringBeforeLast('.'), "", userAgent, epg, stored, fileName)
                 } else {
                     val url = body.str("url") ?: return error(400, "Indique le lien de la playlist")
                     Source.M3u(id, name ?: hostOf(url), url, userAgent, epg)
@@ -171,11 +170,11 @@ class PairingSession(
             }
             else -> return error(400, "Type de source inconnu")
         }
-        val replaced = target.addSource(source, playlist) != null
+        target.addSource(source)
         val label = when (source) {
-            is Source.M3u -> "Playlist « ${source.name} » " + if (replaced) "mise à jour" else "ajoutée"
-            is Source.Xtream -> "Compte Xtream « ${source.name} » " + if (replaced) "mis à jour" else "ajouté"
-            is Source.Stalker -> "Portail MAC « ${source.name} » " + if (replaced) "mis à jour" else "ajouté"
+            is Source.M3u -> "Playlist « ${source.name} » ajoutée"
+            is Source.Xtream -> "Compte Xtream « ${source.name} » ajouté"
+            is Source.Stalker -> "Portail MAC « ${source.name} » ajouté"
         }
         log(label, ok = true)
         return ok("$label sur $deviceName")

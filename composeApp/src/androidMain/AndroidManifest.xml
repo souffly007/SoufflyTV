@@ -4,10 +4,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Rappels du guide TV : notification à l'heure de l'émission -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Réglage « Lancer au démarrage de l'appareil » (désactivé par défaut) ; Android 10+ exige aussi
+         « Afficher par-dessus les autres applis » pour ouvrir l'appli sans qu'on l'ait touchée -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Lecteur externe (VLC…) pour les vidéos que le lecteur intégré ne sait pas ouvrir (Android 11+) -->
     <queries>
         <package android:name="org.videolan.vlc" />
+        <!-- Lancement au démarrage : savoir si la box a l'écran « Afficher par-dessus les autres applis » -->
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />
@@ -47,5 +55,17 @@
         <receiver
             android:name=".platform.ReminderReceiver"
             android:exported="false" />
+
+        <!-- Lancement au démarrage : éteint tant que le réglage n'est pas activé -->
+        <receiver
+            android:name=".platform.BootReceiver"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -26,11 +26,14 @@ actual val playerOverlay: Boolean = false
 
 /**
  * Dossier de données :
+ *  - version portable (fichier « portable.txt » à côté de SoufflyTV.exe) : dossier « data » à côté
+ *    de l'exe, tout reste sur la clé USB ou dans le dossier dézippé
  *  - Linux   : $XDG_DATA_HOME/soufflytv (par défaut ~/.local/share/soufflytv)
  *  - Windows : %APPDATA%\SoufflyTV
  *  - macOS   : ~/Library/Application Support/SoufflyTV
  */
 private val dataDir: File by lazy {
+    portableDataDir()?.let { return@lazy it }
     val os = System.getProperty("os.name").lowercase()
     val home = System.getProperty("user.home")
     val dir = when {
@@ -39,6 +42,26 @@ private val dataDir: File by lazy {
         else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.local/share", "soufflytv")
     }
     dir.apply { mkdirs() }
+}
+
+/**
+ * Dossier de l'application (celui de SoufflyTV.exe) : donné par le lanceur jpackage,
+ * sinon déduit du dossier des ressources (<app>/app/resources).
+ */
+private fun appRootDir(): File? {
+    System.getProperty("jpackage.app-path")?.let { File(it).absoluteFile.parentFile }?.let { return it }
+    return System.getProperty("compose.application.resources.dir")
+        ?.let { File(it).absoluteFile.parentFile?.parentFile }
+}
+
+/** Version portable : « data » à côté de l'exe, si portable.txt est là et que le dossier est modifiable. */
+private fun portableDataDir(): File? {
+    val root = appRootDir() ?: return null
+    if (!File(root, "portable.txt").isFile) return null
+    val dir = File(root, "data")
+    dir.mkdirs()
+    // Dossier en lecture seule (ex. copié dans Program Files) : données dans le dossier habituel
+    return dir.takeIf { it.isDirectory && it.canWrite() }
 }
 
 private fun atomicWrite(target: File, content: String) {

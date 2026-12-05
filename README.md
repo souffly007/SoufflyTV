@@ -32,7 +32,7 @@ composeApp/src/
 Les sources sont enregistrées dans `sources.json` :
 - Android : dossier privé de l'app (sauvegarde Android désactivée)
 - Linux : `~/.local/share/soufflytv/`
-- Windows : `%APPDATA%\SoufflyTV\`
+- Windows : `%APPDATA%\SoufflyTV\` (version portable : dossier `data\` à côté de `SoufflyTV.exe`)
 
 ## Compiler
 
@@ -114,12 +114,17 @@ Données de l'app : `~/.var/app/app.souffly.SoufflyTV/data/soufflytv/`.
 L'installeur embarque **libVLC** (VLC 3, 64 bits) : rien d'autre à installer. Installation pour
 l'utilisateur, sans droits administrateur, avec raccourci et entrée dans le menu Démarrer.
 
+**Version portable** (`SoufflyTV-windows-portable-x.y.z.zip`) : rien à installer, dézipper puis lancer
+`SoufflyTV.exe`. Grâce au fichier `portable.txt`, sources, favoris et réglages restent dans le dossier
+`data\` à côté de l'exe (clé USB, PC sans droits). Sans `portable.txt`, elle utilise `%APPDATA%\SoufflyTV`.
+
 **Sans PC Windows : GitHub Actions** (`.github/workflows/release.yml`)
 ```bash
 git tag v0.10.0 && git push origin v0.10.0
 ```
-→ une « Release » GitHub avec `SoufflyTV-x.y.z.msi`, `SoufflyTV-x.y.z.exe`, et les APK TV + smartphone
-(signés si les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` sont définis).
+→ une « Release » GitHub avec `SoufflyTV-x.y.z.msi`, `SoufflyTV-x.y.z.exe`, `SoufflyTV-windows-portable-x.y.z.zip`,
+et les APK TV + smartphone seulement si les secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
+`KEY_PASSWORD` sont définis (sinon : APK signés à compiler sur le PC, `./gradlew :composeApp:releaseApks`).
 Le workflow peut aussi être lancé à la main (onglet Actions → Release → Run workflow).
 
 Mise à jour : lancer le nouvel installeur. Si une ancienne version « 1.0.0 » est installée, la désinstaller d'abord
@@ -130,7 +135,7 @@ ou le SDK Android, car le projet contient aussi l'app Android) :
 ```bat
 powershell -ExecutionPolicy Bypass -File windows\build-windows.ps1
 ```
-→ `composeApp\build\compose\binaries\main\msi\` et `exe\`.
+→ `composeApp\build\compose\binaries\main\msi\`, `exe\` et `portable\`.
 
 ## Utilisation
 

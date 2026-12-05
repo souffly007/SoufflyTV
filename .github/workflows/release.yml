@@ -1,11 +1,13 @@
 # Publication d'une version : pousser une étiquette, par exemple
 #   git tag v0.10.0 && git push origin v0.10.0
-# → installeurs Windows (.msi, .exe, libVLC comprise) + APK Android TV et smartphone,
+# → installeurs Windows (.msi, .exe) et version portable (.zip), libVLC comprise, + APK Android TV et smartphone si la clé est fournie,
 #   joints à une « Release » GitHub.
 #
-# APK signés si ces secrets existent (Settings → Secrets and variables → Actions) :
+# APK Android : seulement si ces secrets existent (Settings → Secrets and variables → Actions) :
 #   KEYSTORE_BASE64   (base64 -w0 souffly.jks)
 #   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+# Sans eux, AUCUN APK n'est joint à la Release (un APK non signé ne s'installe nulle part) :
+# les APK signés se compilent sur le PC avec ./gradlew :composeApp:releaseApks
 name: Release
 
 on:
@@ -29,15 +31,16 @@ jobs:
       - name: libVLC embarquée
         shell: pwsh
         run: ./windows/prepare-vlc.ps1
-      - name: Installeurs .msi et .exe
+      - name: Installeurs .msi et .exe, version portable .zip
         shell: bash
-        run: ./gradlew :composeApp:packageMsi :composeApp:packageExe
+        run: ./gradlew :composeApp:packageMsi :composeApp:packageExe :composeApp:packagePortableZip
       - uses: actions/upload-artifact@v4
         with:
           name: soufflytv-windows
           path: |
             composeApp/build/compose/binaries/main/msi/*.msi
             composeApp/build/compose/binaries/main/exe/*.exe
+            composeApp/build/compose/binaries/main/portable/*.zip
 
   android:
     runs-on: ubuntu-latest
@@ -49,6 +52,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Clé de signature
+        id: key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -63,13 +67,17 @@ jobs:
               echo "keyAlias=$KEY_ALIAS"
               echo "keyPassword=$KEY_PASSWORD"
             } > keystore.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "APK signés"
           else
-            echo "Pas de secrets de signature : APK non signés"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Pas de secrets de signature : aucun APK joint à la Release (à compiler sur le PC)"
           fi
       - name: APK TV et smartphone
+        if: steps.key.outputs.signed == 'true'
         run: ./gradlew :composeApp:releaseApks
       - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.signed == 'true'
         with:
           name: soufflytv-android
           path: composeApp/build/outputs/apk/*/release/*.apk

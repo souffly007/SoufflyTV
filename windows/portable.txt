@@ -1,0 +1,18 @@
+SoufflyTV - version portable (Windows 64 bits)
+==============================================
+
+Rien à installer : lancez SoufflyTV.exe.
+
+Ce fichier indique à SoufflyTV de garder ses données (sources, favoris, réglages)
+dans le dossier « data », juste à côté de SoufflyTV.exe. Tout reste dans ce dossier :
+vous pouvez le copier sur une clé USB ou d'un PC à l'autre.
+
+- Mettre à jour : remplacez le dossier par celui de la nouvelle version,
+  en gardant (ou en recopiant) le dossier « data ».
+- Supprimer ce fichier : SoufflyTV utilisera le même dossier que la version installée
+  (%APPDATA%\SoufflyTV).
+- Si Windows affiche « Windows a protégé votre ordinateur » : « Informations complémentaires »,
+  puis « Exécuter quand même » (l'exe n'est pas signé par un certificat payant).
+
+VLC (libVLC) est fourni dans le dossier : rien d'autre à installer.
+Licence : GPL v3 - https://github.com/souffly007/SoufflyTV
