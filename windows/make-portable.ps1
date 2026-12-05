@@ -11,11 +11,13 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 $binaries = Join-Path $root "composeApp\build\compose\binaries\main"
-$app = Join-Path $binaries "app\SoufflyTV"
-
-if (-not (Test-Path (Join-Path $app "SoufflyTV.exe"))) {
-    throw "SoufflyTV.exe introuvable dans $app : lancer d'abord gradlew :composeApp:createDistributable"
+# dossier créé par createDistributable : binaries\main\app\SoufflyTV (SoufflyTV.exe, app\, runtime\)
+$exe = Get-ChildItem -Path (Join-Path $binaries "app") -Filter "SoufflyTV.exe" -Recurse -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (-not $exe) {
+    throw "SoufflyTV.exe introuvable dans $binaries\app : lancer d'abord gradlew :composeApp:createDistributable"
 }
+$app = $exe.Directory.FullName
 
 # Dossier de données à côté de l'exe : c'est lui qui rend la version portable
 $data = Join-Path $app "donnees"

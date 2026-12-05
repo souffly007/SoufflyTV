@@ -45,8 +45,11 @@ jobs:
         run: ./gradlew :composeApp:packageDistributionForCurrentOS
       - name: Version portable (Windows, .zip sans installation)
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./windows/make-portable.ps1 -Version "test-${{ github.run_number }}"
+        shell: bash
+        # le dossier SoufflyTV.exe + Java + libVLC vient de createDistributable (les installeurs ne le créent pas)
+        run: |
+          ./gradlew :composeApp:createDistributable
+          pwsh ./windows/make-portable.ps1 -Version "test-${{ github.run_number }}"
       - uses: actions/upload-artifact@v4
         with:
           name: soufflytv-${{ runner.os }}
