@@ -331,6 +331,20 @@ private fun SideRail(
     if (remote && model.railFocusOnStart && model.showHome && model.extraPage == null) {
         KeepFocus(homeFocus, isFocused = { homeFocused })
     }
+    // ◀ depuis le contenu : le sélecteur arrive sur la rubrique où l'on est (Accueil, Films…),
+    // pas sur l'icône la plus proche en hauteur (Réglages quand on est descendu dans la page)
+    val searchFocus = remember { FocusRequester() }
+    val guideFocus = remember { FocusRequester() }
+    val replayFocus = remember { FocusRequester() }
+    val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
+    val currentFocus = when (model.extraPage) {
+        ExtraPage.SEARCH -> searchFocus
+        ExtraPage.GUIDE -> guideFocus
+        ExtraPage.REPLAY -> if (model.replayAvailable) replayFocus else homeFocus
+        ExtraPage.MY_LIST, ExtraPage.HISTORY -> homeFocus
+        null -> if (model.showHome) homeFocus else sectionFocus.getValue(model.section)
+    }
+    val scope = rememberCoroutineScope()
     var clock by remember { mutableStateOf(formatClock(nowMillis())) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -345,7 +359,11 @@ private fun SideRail(
                 .width(if (expanded) RAIL_EXPANDED else RAIL_COLLAPSED)
                 .fillMaxHeight()
                 .background(Cm.Surface)
-                .onFocusChanged { hasFocus = it.hasFocus }
+                .onFocusChanged { focus ->
+                    val entering = focus.hasFocus && !hasFocus
+                    hasFocus = focus.hasFocus
+                    if (entering && remote) scope.launch { runCatching { currentFocus.requestFocus() } }
+                }
                 .onPreviewKeyEvent { event ->
                     // ▶ : retour dans le contenu, sur la catégorie ou la carte d'où l'on vient
                     event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
@@ -365,7 +383,10 @@ private fun SideRail(
             // Rubriques : défilent si l'écran est trop bas (petite télé, petite fenêtre)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val extra = model.extraPage
-                RailItem(AppIcons.Search, "Recherche", expanded, selected = extra == ExtraPage.SEARCH) { model.openExtra(ExtraPage.SEARCH) }
+                RailItem(
+                    AppIcons.Search, "Recherche", expanded, selected = extra == ExtraPage.SEARCH,
+                    modifier = Modifier.focusRequester(searchFocus),
+                ) { model.openExtra(ExtraPage.SEARCH) }
                 RailItem(
                     AppIcons.Home, "Accueil", expanded, selected = model.showHome && extra == null,
                     modifier = Modifier.focusRequester(homeFocus).onFocusChanged { homeFocused = it.isFocused },
@@ -376,11 +397,20 @@ private fun SideRail(
                         Section.MOVIES -> AppIcons.Movie to "Films"
                         Section.SERIES -> AppIcons.Library to "Séries"
                     }
-                    RailItem(icon, label, expanded, selected = !model.showHome && extra == null && s == model.section) { model.selectSection(s) }
+                    RailItem(
+                        icon, label, expanded, selected = !model.showHome && extra == null && s == model.section,
+                        modifier = Modifier.focusRequester(sectionFocus.getValue(s)),
+                    ) { model.selectSection(s) }
                     if (s == Section.LIVE) {
-                        RailItem(AppIcons.Guide, "Guide TV", expanded, selected = extra == ExtraPage.GUIDE) { model.openExtra(ExtraPage.GUIDE) }
+                        RailItem(
+                            AppIcons.Guide, "Guide TV", expanded, selected = extra == ExtraPage.GUIDE,
+                            modifier = Modifier.focusRequester(guideFocus),
+                        ) { model.openExtra(ExtraPage.GUIDE) }
                         if (model.replayAvailable) {
-                            RailItem(AppIcons.Replay, "Replay", expanded, selected = extra == ExtraPage.REPLAY) { model.openExtra(ExtraPage.REPLAY) }
+                            RailItem(
+                                AppIcons.Replay, "Replay", expanded, selected = extra == ExtraPage.REPLAY,
+                                modifier = Modifier.focusRequester(replayFocus),
+                            ) { model.openExtra(ExtraPage.REPLAY) }
                         }
                     }
                 }

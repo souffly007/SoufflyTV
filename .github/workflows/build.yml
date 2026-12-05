@@ -36,9 +36,17 @@ jobs:
       - name: Outils de paquets Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y rpm fakeroot
+      - name: libVLC embarquée (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./windows/prepare-vlc.ps1
       - name: Paquets natifs
         shell: bash
         run: ./gradlew :composeApp:packageDistributionForCurrentOS
+      - name: Version portable (Windows, .zip sans installation)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./windows/make-portable.ps1 -Version "test-${{ github.run_number }}"
       - uses: actions/upload-artifact@v4
         with:
           name: soufflytv-${{ runner.os }}
