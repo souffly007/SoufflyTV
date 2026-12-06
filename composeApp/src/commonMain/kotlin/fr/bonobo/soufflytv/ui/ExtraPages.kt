@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -293,10 +295,11 @@ private fun SearchPage(state: AppState, source: Source, model: BrowserModel, mod
             query.trim().length < 2 -> EmptyHint("Tape au moins deux lettres.")
             results == null -> Spacer(Modifier.height(1.dp))
             results.isEmpty -> EmptyHint("Aucun résultat pour « ${query.trim()} ».")
+            // Résultats sur plusieurs lignes (pas de défilement de côté, impossible à la molette sur ordinateur)
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 val posterWidth = if (compact) 108.dp else 132.dp
                 if (results.live.isNotEmpty()) {
-                    HomeRow("TV en direct (${results.live.size})") {
+                    ResultBlock(resultTitle("TV en direct", results.live.size)) {
                         results.live.forEachIndexed { i, item ->
                             LiveCard(item, Modifier) { state.play(source, results.live, i) }
                         }
@@ -304,7 +307,7 @@ private fun SearchPage(state: AppState, source: Source, model: BrowserModel, mod
                 }
                 listOf("Films" to results.movies, "Séries" to results.series).forEach { (title, list) ->
                     if (list.isNotEmpty()) {
-                        HomeRow("$title (${list.size})") {
+                        ResultBlock(resultTitle(title, list.size)) {
                             list.forEachIndexed { i, item ->
                                 Box(Modifier.width(posterWidth)) {
                                     PosterCard(
@@ -326,3 +329,26 @@ private fun SearchPage(state: AppState, source: Source, model: BrowserModel, mod
         }
     }
 }
+
+private fun resultTitle(title: String, count: Int) =
+    if (count >= SEARCH_LIMIT) "$title ($SEARCH_LIMIT premiers, précise ta recherche)" else "$title ($count)"
+
+/** Bloc de résultats : titre puis cartes qui passent à la ligne, comme une grille. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResultBlock(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(4.dp).height(18.dp).background(Cm.Cyan, RoundedCornerShape(2.dp)))
+            Spacer(Modifier.width(10.dp))
+            Text(title, color = Cm.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            content()
+        }
+    }
+}
+

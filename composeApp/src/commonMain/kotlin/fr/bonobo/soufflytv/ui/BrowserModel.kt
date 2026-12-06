@@ -40,7 +40,8 @@ import kotlinx.coroutines.launch
 const val ALL_CATEGORIES = "__all__"
 /** Nombre de cartes par rangée de l'accueil. */
 private const val HOME_ROW = 24
-private const val SEARCH_LIMIT = 40
+/** Résultats par rubrique dans la page Recherche (affichés sur plusieurs lignes). */
+internal const val SEARCH_LIMIT = 100
 const val FAVORITES = "__fav__"
 const val RECENTS = "__recent__"
 /** TV en direct : « En ce moment », les émissions en cours rangées par groupe (avec un guide TV). */
@@ -120,7 +121,59 @@ class BrowserModel(
     var epgVersion by mutableIntStateOf(0)
         private set
 
-    var query by mutableStateOf("")
+    /** Texte du champ « Rechercher » d'une liste (films, séries, chaînes). */
+    var query: String
+        get() = queryState
+        set(value) {
+            queryState = value
+            if (value.isNotBlank()) ensureSearchPool()
+        }
+    private var queryState by mutableStateOf("")
+
+    // Recherche dans une liste : elle porte sur toute la rubrique (tous les films, toutes les séries…),
+    // pas seulement sur la catégorie ouverte. La liste complète est chargée à la première lettre tapée.
+    private var searchPool by mutableStateOf<List<Channel>?>(null)
+    private var searchPoolSection: Section? = null
+    private var searchPoolJob: Job? = null
+
+    /** Liste complète de la rubrique en cours de chargement pour la recherche. */
+    var searchPoolLoading by mutableStateOf(false)
+        private set
+
+    /** La recherche en cours couvre toutes les catégories (favoris, récents et « En ce moment » gardent la leur). */
+    val searchesWholeSection: Boolean
+        get() = queryState.isNotBlank() && selected?.id.let {
+            it != null && it != FAVORITES && it != RECENTS && it != NOW_ON && it != ALL_CATEGORIES
+        }
+
+    private fun ensureSearchPool() {
+        if (searchPoolSection == section && (searchPool != null || searchPoolJob?.isActive == true)) return
+        searchPoolJob?.cancel()
+        val target = section
+        searchPoolSection = target
+        searchPool = null
+        searchPoolJob = scope.launch {
+            searchPoolLoading = true
+            try {
+                val all = provider.channels(target, null)
+                if (section == target) searchPool = all
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                searchPoolSection = null // nouvel essai à la prochaine lettre ; en attendant, la catégorie ouverte
+            } finally {
+                searchPoolLoading = false
+            }
+        }
+    }
+
+    private fun resetSearchPool() {
+        searchPoolJob?.cancel()
+        searchPoolJob = null
+        searchPool = null
+        searchPoolSection = null
+        searchPoolLoading = false
+    }
 
     /** Écran large : catégories et chaînes côte à côte. */
     var wide by mutableStateOf(true)
@@ -441,6 +494,7 @@ class BrowserModel(
         contentFocusToken++
         if (target == section) return
         section = target
+        resetSearchPool()
         providerCategories = emptyList()
         loadedOnce = false
         channels = emptyList()
@@ -532,10 +586,12 @@ class BrowserModel(
         val raw = when (selected?.id) {
             FAVORITES -> fromLibrary(library.favorites, section)
             RECENTS -> fromLibrary(library.recents, section, history = true)
-            else -> channels
+            // recherche : toute la rubrique dès qu'elle est chargée (la catégorie ouverte en attendant)
+            else -> if (searchesWholeSection) searchPool ?: channels else channels
         }
         // Personnalisation : chaînes masquées, noms, numéros et ordre choisis
-        val base = custom().applyTo(raw, selected?.let { orderKey(section, it.id) })
+        val orderCategory = if (searchesWholeSection) ALL_CATEGORIES else selected?.id
+        val base = custom().applyTo(raw, orderCategory?.let { orderKey(section, it) })
         // Favoris et récents : toujours affichés ; ailleurs, on retire les catégories masquées
         val special = selected?.id == FAVORITES || selected?.id == RECENTS
         val hiddenIds = if (special) emptySet() else library.hiddenIds(sourceId, section)

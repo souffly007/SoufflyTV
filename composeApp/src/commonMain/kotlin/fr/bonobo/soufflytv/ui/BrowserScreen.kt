@@ -711,7 +711,13 @@ private fun ChannelPane(state: AppState, source: Source, model: BrowserModel, mo
                 if (category != null && !model.channelsLoading) {
                     val position = hero?.let { h -> filtered.indexOfFirst { it.id == h.id } + 1 } ?: 0
                     Text(
-                        if (position > 0) "$position / ${filtered.size}" else "${filtered.size} $unit",
+                        when {
+                            // la recherche couvre toutes les catégories de la rubrique
+                            model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
+                            model.searchesWholeSection -> "${filtered.size} résultat${if (filtered.size > 1) "s" else ""} · toutes catégories"
+                            position > 0 -> "$position / ${filtered.size}"
+                            else -> "${filtered.size} $unit"
+                        },
                         style = MonoLabel,
                         color = Cm.TextMuted,
                     )
@@ -745,6 +751,7 @@ private fun ChannelPane(state: AppState, source: Source, model: BrowserModel, mo
             nowOn -> NowOnPage(state, source, model, filtered, Modifier.fillMaxSize())
             filtered.isEmpty() -> EmptyHint(
                 when {
+                    model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
                     model.query.isNotBlank() -> "Aucun résultat"
                     category.id == FAVORITES -> if (posters) "Aucun favori.\nAppui long sur une affiche pour l'ajouter."
                     else "Aucun favori.\nTouche l'étoile d'une chaîne pour l'ajouter."
