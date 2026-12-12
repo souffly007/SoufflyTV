@@ -1,5 +1,6 @@
 package fr.bonobo.soufflytv.ui
 
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
@@ -49,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -337,6 +339,20 @@ private fun SideRail(
     val guideFocus = remember { FocusRequester() }
     val replayFocus = remember { FocusRequester() }
     val sectionFocus = remember { Section.entries.associateWith { FocusRequester() } }
+    // ▼ depuis la dernière rubrique (Séries en général) : le sélecteur va sur « Réglages »,
+    // puis sur le compte. Les rubriques sont dans une colonne qui défile, et la recherche de
+    // focus automatique sautait Réglages : on relie donc ces éléments explicitement.
+    val settingsFocus = remember { FocusRequester() }
+    val accountFocus = remember { FocusRequester() }
+    val lastSection = model.sections.lastOrNull()
+    val lastRailFocus = when {
+        model.sections.contains(Section.LIVE) && lastSection == Section.LIVE -> {
+            if (model.replayAvailable) replayFocus else guideFocus
+        }
+        lastSection != null -> sectionFocus.getValue(lastSection)
+        model.showHome -> homeFocus
+        else -> searchFocus
+    }
     val currentFocus = when (model.extraPage) {
         ExtraPage.SEARCH -> searchFocus
         ExtraPage.GUIDE -> guideFocus
@@ -365,9 +381,9 @@ private fun SideRail(
                     if (entering && remote) scope.launch { runCatching { currentFocus.requestFocus() } }
                 }
                 .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     // ▶ : retour dans le contenu, sur la catégorie ou la carte d'où l'on vient
-                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
-                        model.enterContent?.invoke() == true
+                    event.key == Key.DirectionRight && model.enterContent?.invoke() == true
                 }
                 .padding(horizontal = 10.dp, vertical = 14.dp),
         ) {
@@ -387,9 +403,13 @@ private fun SideRail(
                     AppIcons.Search, "Recherche", expanded, selected = extra == ExtraPage.SEARCH,
                     modifier = Modifier.focusRequester(searchFocus),
                 ) { model.openExtra(ExtraPage.SEARCH) }
+                val isHomeLast = model.showHome && model.sections.isEmpty()
                 RailItem(
                     AppIcons.Home, "Accueil", expanded, selected = model.showHome && extra == null,
-                    modifier = Modifier.focusRequester(homeFocus).onFocusChanged { homeFocused = it.isFocused },
+                    modifier = Modifier
+                        .focusRequester(homeFocus)
+                        .onFocusChanged { homeFocused = it.isFocused }
+                        .then(if (isHomeLast) Modifier.focusProperties { down = settingsFocus } else Modifier),
                 ) { model.goHome() }
                 model.sections.forEach { s ->
                     val (icon, label) = when (s) {
@@ -397,30 +417,56 @@ private fun SideRail(
                         Section.MOVIES -> AppIcons.Movie to "Films"
                         Section.SERIES -> AppIcons.Library to "Séries"
                     }
+                    val isSectionLast = s == lastSection && s != Section.LIVE
                     RailItem(
                         icon, label, expanded, selected = !model.showHome && extra == null && s == model.section,
-                        modifier = Modifier.focusRequester(sectionFocus.getValue(s)),
+                        modifier = Modifier
+                            .focusRequester(sectionFocus.getValue(s))
+                            .then(if (isSectionLast) Modifier.focusProperties { down = settingsFocus } else Modifier),
                     ) { model.selectSection(s) }
                     if (s == Section.LIVE) {
+                        val liveIsLast = lastSection == Section.LIVE
                         RailItem(
                             AppIcons.Guide, "Guide TV", expanded, selected = extra == ExtraPage.GUIDE,
-                            modifier = Modifier.focusRequester(guideFocus),
+                            modifier = Modifier
+                                .focusRequester(guideFocus)
+                                .then(if (liveIsLast && !model.replayAvailable) Modifier.focusProperties { down = settingsFocus } else Modifier),
                         ) { model.openExtra(ExtraPage.GUIDE) }
                         if (model.replayAvailable) {
                             RailItem(
                                 AppIcons.Replay, "Replay", expanded, selected = extra == ExtraPage.REPLAY,
-                                modifier = Modifier.focusRequester(replayFocus),
+                                modifier = Modifier
+                                    .focusRequester(replayFocus)
+                                    .then(if (liveIsLast) Modifier.focusProperties { down = settingsFocus } else Modifier),
                             ) { model.openExtra(ExtraPage.REPLAY) }
                         }
                     }
                 }
             }
             // Filtres des catégories : dans Réglages → Filtres (la barre reste plus courte)
-            RailItem(AppIcons.Settings, "Réglages", expanded, selected = false, onClick = onSettings)
+            RailItem(
+                AppIcons.Settings, "Réglages", expanded, selected = false,
+                modifier = Modifier
+                    .focusRequester(settingsFocus)
+                    .focusable()
+                    .focusProperties {
+                        up = lastRailFocus
+                        down = accountFocus
+                    },
+                onClick = onSettings,
+            )
             Spacer(Modifier.height(6.dp))
             // Compte en cours : changer de compte
             Row(
-                Modifier.fillMaxWidth().tvClickable(onClick = onAccounts).padding(horizontal = 8.dp, vertical = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .tvClickable(onClick = onAccounts)
+                    .focusRequester(accountFocus)
+                    .focusable()
+                    .focusProperties {
+                        up = settingsFocus
+                    }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -453,7 +499,11 @@ private fun RailItem(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp).then(modifier).tvClickable(selected = selected, onClick = onClick)
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .tvClickable(selected = selected, onClick = onClick)
+            .then(modifier)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -565,7 +615,7 @@ private fun CategoryPane(model: BrowserModel, modifier: Modifier) {
         }.moveKeys(movingId != null, ::moveBy) { movingId = null }
             .onPreviewKeyEvent { event ->
                 event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight &&
-                    model.enterPosters?.invoke() == true
+                        model.enterPosters?.invoke() == true
             },
         state = listState,
         contentPadding = PaddingValues(8.dp),
@@ -667,7 +717,7 @@ private fun ChannelPane(state: AppState, source: Source, model: BrowserModel, mo
     // TV en direct à la télécommande : aperçu vidéo de la chaîne survolée
     val nowOn = category?.id == NOW_ON
     val previewMode = wide && model.section == Section.LIVE && !nowOn && remoteNavigation() &&
-        state.settings.value.livePreview && filtered.isNotEmpty() && !model.channelsLoading
+            state.settings.value.livePreview && filtered.isNotEmpty() && !model.channelsLoading
     val previewIndex = if (previewMode) {
         filtered.indexOfFirst { it.id == model.previewChannel?.id }.takeIf { it >= 0 } ?: 0
     } else -1
@@ -682,228 +732,228 @@ private fun ChannelPane(state: AppState, source: Source, model: BrowserModel, mo
     }
 
     BoxWithConstraints(modifier) {
-    val heroHeight = (maxHeight * 0.47f).coerceIn(190.dp, 360.dp)
-    Column(Modifier.fillMaxSize()) {
-        if (hero != null) PosterHero(model, hero, Modifier.fillMaxWidth().height(heroHeight))
-        if (previewIndex >= 0) {
-            LivePreview(state, model, filtered[previewIndex], previewIndex, Modifier.fillMaxWidth().height(heroHeight))
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = if (hero != null) 2.dp else 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showBack) {
-                IconButton(onClick = { model.showChannels = false }) {
-                    Icon(AppIcons.Back, contentDescription = "Catégories", tint = Cm.Text)
-                }
-            } else {
-                Spacer(Modifier.width(6.dp))
+        val heroHeight = (maxHeight * 0.47f).coerceIn(190.dp, 360.dp)
+        Column(Modifier.fillMaxSize()) {
+            if (hero != null) PosterHero(model, hero, Modifier.fillMaxWidth().height(heroHeight))
+            if (previewIndex >= 0) {
+                LivePreview(state, model, filtered[previewIndex], previewIndex, Modifier.fillMaxWidth().height(heroHeight))
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    category?.name ?: "Aucune catégorie",
-                    color = Cm.Text,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (category != null && !model.channelsLoading) {
-                    val position = hero?.let { h -> filtered.indexOfFirst { it.id == h.id } + 1 } ?: 0
+            Row(
+                Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = if (hero != null) 2.dp else 8.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showBack) {
+                    IconButton(onClick = { model.showChannels = false }) {
+                        Icon(AppIcons.Back, contentDescription = "Catégories", tint = Cm.Text)
+                    }
+                } else {
+                    Spacer(Modifier.width(6.dp))
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
-                        when {
-                            // la recherche couvre toutes les catégories de la rubrique
-                            model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
-                            model.searchesWholeSection -> "${filtered.size} résultat${if (filtered.size > 1) "s" else ""} · toutes catégories"
-                            position > 0 -> "$position / ${filtered.size}"
-                            else -> "${filtered.size} $unit"
-                        },
-                        style = MonoLabel,
-                        color = Cm.TextMuted,
+                        category?.name ?: "Aucune catégorie",
+                        color = Cm.Text,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (category != null && !model.channelsLoading) {
+                        val position = hero?.let { h -> filtered.indexOfFirst { it.id == h.id } + 1 } ?: 0
+                        Text(
+                            when {
+                                // la recherche couvre toutes les catégories de la rubrique
+                                model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
+                                model.searchesWholeSection -> "${filtered.size} résultat${if (filtered.size > 1) "s" else ""} · toutes catégories"
+                                position > 0 -> "$position / ${filtered.size}"
+                                else -> "${filtered.size} $unit"
+                            },
+                            style = MonoLabel,
+                            color = Cm.TextMuted,
+                        )
+                    }
+                }
+                // Grand écran : la recherche tient sur la ligne du titre
+                if (wide && category != null && !nowOn) {
+                    SearchField(
+                        value = model.query,
+                        onValueChange = { model.query = it },
+                        placeholder = "Rechercher",
+                        modifier = Modifier.width(340.dp),
                     )
                 }
             }
-            // Grand écran : la recherche tient sur la ligne du titre
-            if (wide && category != null && !nowOn) {
+
+            if (!wide && category != null && !nowOn) {
                 SearchField(
                     value = model.query,
                     onValueChange = { model.query = it },
                     placeholder = "Rechercher",
-                    modifier = Modifier.width(340.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
+                Spacer(Modifier.height(6.dp))
             }
-        }
 
-        if (!wide && category != null && !nowOn) {
-            SearchField(
-                value = model.query,
-                onValueChange = { model.query = it },
-                placeholder = "Rechercher",
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-        }
+            when {
+                category == null -> EmptyHint("Choisis une catégorie")
+                model.channelsLoading -> LoadingBox("Chargement de la liste…")
+                error != null -> ErrorBox(error, onRetry = model::retry)
+                nowOn -> NowOnPage(state, source, model, filtered, Modifier.fillMaxSize())
+                filtered.isEmpty() -> EmptyHint(
+                    when {
+                        model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
+                        model.query.isNotBlank() -> "Aucun résultat"
+                        category.id == FAVORITES -> if (posters) "Aucun favori.\nAppui long sur une affiche pour l'ajouter."
+                        else "Aucun favori.\nTouche l'étoile d'une chaîne pour l'ajouter."
+                        category.id == RECENTS -> "Rien regardé récemment"
+                        else -> "Cette catégorie est vide"
+                    }
+                )
+                posters -> {
+                    // ▶ depuis les catégories : on entre sur l'affiche du bandeau (ou la première)
+                    val entryRequester = remember { FocusRequester() }
+                    val entryId = (hero ?: model.heroItem?.takeIf { h -> filtered.any { it.id == h.id } } ?: filtered.first()).id
+                    val scope = rememberCoroutineScope()
+                    DisposableEffect(model, entryId, filtered) {
+                        model.enterPosters = {
+                            val target = filtered.indexOfFirst { it.id == entryId }.coerceAtLeast(0)
+                            scope.launch {
+                                val grid = model.posterGridState
+                                if (grid.layoutInfo.visibleItemsInfo.none { it.index == target }) grid.scrollToItem(target)
+                                withFrameNanos { }
+                                runCatching { entryRequester.requestFocus() }
+                            }
+                            true
+                        }
+                        onDispose { model.enterPosters = null }
+                    }
 
-        when {
-            category == null -> EmptyHint("Choisis une catégorie")
-            model.channelsLoading -> LoadingBox("Chargement de la liste…")
-            error != null -> ErrorBox(error, onRetry = model::retry)
-            nowOn -> NowOnPage(state, source, model, filtered, Modifier.fillMaxSize())
-            filtered.isEmpty() -> EmptyHint(
-                when {
-                    model.searchesWholeSection && model.searchPoolLoading -> "Recherche dans toutes les catégories…"
-                    model.query.isNotBlank() -> "Aucun résultat"
-                    category.id == FAVORITES -> if (posters) "Aucun favori.\nAppui long sur une affiche pour l'ajouter."
-                    else "Aucun favori.\nTouche l'étoile d'une chaîne pour l'ajouter."
-                    category.id == RECENTS -> "Rien regardé récemment"
-                    else -> "Cette catégorie est vide"
-                }
-            )
-            posters -> {
-                // ▶ depuis les catégories : on entre sur l'affiche du bandeau (ou la première)
-                val entryRequester = remember { FocusRequester() }
-                val entryId = (hero ?: model.heroItem?.takeIf { h -> filtered.any { it.id == h.id } } ?: filtered.first()).id
-                val scope = rememberCoroutineScope()
-                DisposableEffect(model, entryId, filtered) {
-                    model.enterPosters = {
-                        val target = filtered.indexOfFirst { it.id == entryId }.coerceAtLeast(0)
-                        scope.launch {
+                    // Retour d'une fiche ou du lecteur : le focus revient sur l'affiche ouverte
+                    val posterFocus = remember { FocusRequester() }
+                    var posterFocused by remember { mutableStateOf(false) }
+                    val returnId = model.returnFocusId
+                    KeepFocus(
+                        posterFocus, returnId, filtered.size,
+                        isFocused = { posterFocused || model.returnFocusId == null },
+                        prepare = {
+                            val target = filtered.indexOfFirst { it.id == returnId }
                             val grid = model.posterGridState
-                            if (grid.layoutInfo.visibleItemsInfo.none { it.index == target }) grid.scrollToItem(target)
-                            withFrameNanos { }
-                            runCatching { entryRequester.requestFocus() }
-                        }
-                        true
-                    }
-                    onDispose { model.enterPosters = null }
-                }
-
-                // Retour d'une fiche ou du lecteur : le focus revient sur l'affiche ouverte
-                val posterFocus = remember { FocusRequester() }
-                var posterFocused by remember { mutableStateOf(false) }
-                val returnId = model.returnFocusId
-                KeepFocus(
-                    posterFocus, returnId, filtered.size,
-                    isFocused = { posterFocused || model.returnFocusId == null },
-                    prepare = {
-                        val target = filtered.indexOfFirst { it.id == returnId }
-                        val grid = model.posterGridState
-                        if (target >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == target }) {
-                            grid.scrollToItem(target)
-                        }
-                    },
-                )
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(if (heroMode) 112.dp else 128.dp),
-                    state = model.posterGridState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(8.dp),
-                ) {
-                    itemsIndexed(filtered, key = { _, item -> item.id }) { index, item ->
-                        PosterCard(
-                            item,
-                            favorite = model.isFavorite(item),
-                            focusModifier = Modifier
-                                .then(if (item.id == entryId) Modifier.focusRequester(entryRequester) else Modifier)
-                                .then(
-                                    if (item.id == returnId) {
-                                        Modifier.focusRequester(posterFocus).onFocusChanged { posterFocused = it.isFocused }
-                                    } else Modifier
-                                ),
-                            onFocused = { model.focusPoster(item, index) },
-                            onClick = {
-                                model.returnFocusId = item.id
-                                model.focusPoster(item, index)
-                                state.openItem(source, filtered, index)
-                            },
-                            onLongClick = { model.toggleFavorite(item) },
-                        )
-                    }
-                }
-            }
-            else -> {
-                // Personnalisation : menu d'une chaîne (appui long / Menu) et mode « déplacer »
-                val scope = rememberCoroutineScope()
-                val keyNavigation = remoteNavigation()
-                var menuFor by remember { mutableStateOf<Pair<Channel, Boolean>?>(null) }
-                var movingId by remember { mutableStateOf<String?>(null) }
-                var moveList by remember { mutableStateOf<List<Channel>>(emptyList()) }
-                val moveFocus = remember { FocusRequester() }
-                LaunchedEffect(category.id, model.section) { movingId = null }
-                val shown = if (movingId != null) moveList else filtered
-                val listState = model.channelListState
-
-                fun focusMoved(index: Int) {
-                    scope.launch {
-                        val visible = listState.layoutInfo.visibleItemsInfo
-                        val firstVisible = visible.firstOrNull()?.index ?: 0
-                        val lastVisible = visible.lastOrNull()?.index ?: 0
-                        if (index <= firstVisible) listState.scrollToItem((index - 1).coerceAtLeast(0))
-                        else if (index >= lastVisible) listState.scrollToItem(firstVisible + 1)
-                        withFrameNanos { }
-                        runCatching { moveFocus.requestFocus() }
-                    }
-                }
-
-                fun startMove(channel: Channel) {
-                    moveList = filtered
-                    movingId = channel.id
-                    focusMoved(moveList.indexOfFirst { it.id == channel.id })
-                }
-
-                fun moveBy(delta: Int) {
-                    val from = moveList.indexOfFirst { it.id == movingId }
-                    val to = from + delta
-                    if (from < 0 || to !in moveList.indices) return
-                    moveList = moveList.moved(from, to)
-                    model.saveChannelOrder(moveList.map { it.id })
-                    focusMoved(to)
-                }
-
-                menuFor?.let { (channel, heldOk) ->
-                    ChannelEditMenu(
-                        model, channel, heldOk,
-                        onDismiss = { menuFor = null },
-                        onMove = { startMove(channel) },
+                            if (target >= 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == target }) {
+                                grid.scrollToItem(target)
+                            }
+                        },
                     )
-                }
-
-                Column(Modifier.fillMaxSize()) {
-                    if (movingId != null) MoveHint()
-                    LazyColumn(
-                        Modifier.fillMaxSize().moveKeys(movingId != null, ::moveBy) { movingId = null },
-                        state = listState,
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(if (heroMode) 112.dp else 128.dp),
+                        state = model.posterGridState,
+                        modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(8.dp),
                     ) {
-                        itemsIndexed(shown) { index, channel ->
-                            val now = if (showEpg) remember(channel.id, model.epgVersion, clock) { model.provider.epgNow(channel) } else null
-                            val moving = channel.id == movingId
-                            ChannelRow(
-                                channel,
-                                index,
-                                favorite = model.isFavorite(channel),
-                                now = now,
-                                clock = clock,
-                                moving = moving,
-                                movingModifier = if (moving) Modifier.focusRequester(moveFocus) else Modifier,
-                                onFocused = { if (previewMode) model.previewChannel = channel },
+                        itemsIndexed(filtered, key = { _, item -> item.id }) { index, item ->
+                            PosterCard(
+                                item,
+                                favorite = model.isFavorite(item),
+                                focusModifier = Modifier
+                                    .then(if (item.id == entryId) Modifier.focusRequester(entryRequester) else Modifier)
+                                    .then(
+                                        if (item.id == returnId) {
+                                            Modifier.focusRequester(posterFocus).onFocusChanged { posterFocused = it.isFocused }
+                                        } else Modifier
+                                    ),
+                                onFocused = { model.focusPoster(item, index) },
                                 onClick = {
-                                    if (movingId != null) movingId = null else state.openItem(source, shown, index)
+                                    model.returnFocusId = item.id
+                                    model.focusPoster(item, index)
+                                    state.openItem(source, filtered, index)
                                 },
-                                onToggleFavorite = { model.toggleFavorite(channel) },
-                                onMenu = { heldOk ->
-                                    if (movingId == null) menuFor = channel to (heldOk && keyNavigation)
-                                },
-                                onMoveUp = { moveBy(-1) },
-                                onMoveDown = { moveBy(1) },
-                                onMoveDone = { movingId = null },
+                                onLongClick = { model.toggleFavorite(item) },
                             )
                         }
                     }
                 }
+                else -> {
+                    // Personnalisation : menu d'une chaîne (appui long / Menu) et mode « déplacer »
+                    val scope = rememberCoroutineScope()
+                    val keyNavigation = remoteNavigation()
+                    var menuFor by remember { mutableStateOf<Pair<Channel, Boolean>?>(null) }
+                    var movingId by remember { mutableStateOf<String?>(null) }
+                    var moveList by remember { mutableStateOf<List<Channel>>(emptyList()) }
+                    val moveFocus = remember { FocusRequester() }
+                    LaunchedEffect(category.id, model.section) { movingId = null }
+                    val shown = if (movingId != null) moveList else filtered
+                    val listState = model.channelListState
+
+                    fun focusMoved(index: Int) {
+                        scope.launch {
+                            val visible = listState.layoutInfo.visibleItemsInfo
+                            val firstVisible = visible.firstOrNull()?.index ?: 0
+                            val lastVisible = visible.lastOrNull()?.index ?: 0
+                            if (index <= firstVisible) listState.scrollToItem((index - 1).coerceAtLeast(0))
+                            else if (index >= lastVisible) listState.scrollToItem(firstVisible + 1)
+                            withFrameNanos { }
+                            runCatching { moveFocus.requestFocus() }
+                        }
+                    }
+
+                    fun startMove(channel: Channel) {
+                        moveList = filtered
+                        movingId = channel.id
+                        focusMoved(moveList.indexOfFirst { it.id == channel.id })
+                    }
+
+                    fun moveBy(delta: Int) {
+                        val from = moveList.indexOfFirst { it.id == movingId }
+                        val to = from + delta
+                        if (from < 0 || to !in moveList.indices) return
+                        moveList = moveList.moved(from, to)
+                        model.saveChannelOrder(moveList.map { it.id })
+                        focusMoved(to)
+                    }
+
+                    menuFor?.let { (channel, heldOk) ->
+                        ChannelEditMenu(
+                            model, channel, heldOk,
+                            onDismiss = { menuFor = null },
+                            onMove = { startMove(channel) },
+                        )
+                    }
+
+                    Column(Modifier.fillMaxSize()) {
+                        if (movingId != null) MoveHint()
+                        LazyColumn(
+                            Modifier.fillMaxSize().moveKeys(movingId != null, ::moveBy) { movingId = null },
+                            state = listState,
+                            contentPadding = PaddingValues(8.dp),
+                        ) {
+                            itemsIndexed(shown) { index, channel ->
+                                val now = if (showEpg) remember(channel.id, model.epgVersion, clock) { model.provider.epgNow(channel) } else null
+                                val moving = channel.id == movingId
+                                ChannelRow(
+                                    channel,
+                                    index,
+                                    favorite = model.isFavorite(channel),
+                                    now = now,
+                                    clock = clock,
+                                    moving = moving,
+                                    movingModifier = if (moving) Modifier.focusRequester(moveFocus) else Modifier,
+                                    onFocused = { if (previewMode) model.previewChannel = channel },
+                                    onClick = {
+                                        if (movingId != null) movingId = null else state.openItem(source, shown, index)
+                                    },
+                                    onToggleFavorite = { model.toggleFavorite(channel) },
+                                    onMenu = { heldOk ->
+                                        if (movingId == null) menuFor = channel to (heldOk && keyNavigation)
+                                    },
+                                    onMoveUp = { moveBy(-1) },
+                                    onMoveDown = { moveBy(1) },
+                                    onMoveDone = { movingId = null },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-    }
     }
 }
 

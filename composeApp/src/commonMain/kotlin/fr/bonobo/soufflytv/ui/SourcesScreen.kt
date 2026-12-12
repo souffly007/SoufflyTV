@@ -21,33 +21,39 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import fr.bonobo.soufflytv.AppState
 import fr.bonobo.soufflytv.data.ParentalLock
 import fr.bonobo.soufflytv.Screen
 import fr.bonobo.soufflytv.data.detail
 import fr.bonobo.soufflytv.data.kindLabel
+import fr.bonobo.soufflytv.data.toUserMessage
 import fr.bonobo.soufflytv.model.Source
 import fr.bonobo.soufflytv.ui.theme.Cm
 import fr.bonobo.soufflytv.ui.theme.MonoLabel
@@ -56,6 +62,11 @@ import fr.bonobo.soufflytv.ui.theme.MonoLabel
 fun SourcesScreen(state: AppState) {
     val sources by state.sources.collectAsState()
     var toDelete by remember { mutableStateOf<Source?>(null) }
+    var testingSource by remember { mutableStateOf<Source?>(null) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+    var testError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
     // Télécommande : le focus revient sur la dernière source ouverte (sinon la première)
     val sourceFocus = remember { FocusRequester() }
     var sourceFocused by remember { mutableStateOf(false) }
@@ -116,6 +127,19 @@ fun SourcesScreen(state: AppState) {
                                 state.open(source)
                             },
                             onEdit = { state.navigate(Screen.AddSource(source)) },
+                            onTest = {
+                                testingSource = source
+                                testMessage = null
+                                testError = null
+                                scope.launch {
+                                    try {
+                                        val res = state.testSource(source)
+                                        testMessage = res
+                                    } catch (e: Exception) {
+                                        testError = e.toUserMessage()
+                                    }
+                                }
+                            },
                             onDelete = {
                                 state.parental.guard(ParentalLock.ACCOUNTS, "Supprimer « ${source.name} »") { toDelete = source }
                             },
@@ -134,24 +158,82 @@ fun SourcesScreen(state: AppState) {
         }
     }
 
+    testingSource?.let { source ->
+        AppAlertDialog(
+            onDismissRequest = { testingSource = null },
+            title = "Test de connexion",
+            text = {
+                Column {
+                    Text("Source : ${source.name}", color = Cm.Text, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    when {
+                        testMessage != null -> Text(testMessage!!, color = Color(0xFF81C784))
+                        testError != null -> Text(testError!!, color = Color(0xFFEF5350))
+                        else -> Text("Test en cours…", color = Cm.TextMuted)
+                    }
+                }
+            },
+            confirmButton = {
+                Text(
+                    "Fermer",
+                    color = Cm.Cyan,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .tvClickable(shape = RoundedCornerShape(10.dp)) { testingSource = null }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            },
+            dismissButton = {},
+        )
+    }
+
     toDelete?.let { source ->
+        // Télécommande : le focus arrive sur « Annuler » pour éviter une suppression accidentelle
+        val cancelFocus = remember(source.id) { FocusRequester() }
+        val deleteFocus = remember(source.id) { FocusRequester() }
+        var cancelFocused by remember(source.id) { mutableStateOf(false) }
+        var deleteFocused by remember(source.id) { mutableStateOf(false) }
+        KeepFocus(cancelFocus, source.id, isFocused = { cancelFocused || deleteFocused })
         AppAlertDialog(
             onDismissRequest = { toDelete = null },
-            title = "Supprimer « ${source.name} » ?",
+            title = "Supprimer la source ?",
             text = {
                 Text(
-                    "Les identifiants, favoris et l'historique de cette source seront effacés de l'appareil.",
+                    "Voulez-vous vraiment supprimer « ${source.name} » ? Cette action est irréversible. Les identifiants, favoris et l'historique associés seront effacés de l'appareil.",
                     color = Cm.TextMuted,
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    state.deleteSource(source)
-                    toDelete = null
-                }) { Text("Supprimer", color = Cm.Error) }
+                Text(
+                    "Supprimer",
+                    color = Color(0xFFEF5350),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .focusRequester(deleteFocus)
+                        .focusProperties { left = cancelFocus }
+                        .onFocusChanged { deleteFocused = it.isFocused }
+                        .tvClickable(shape = RoundedCornerShape(10.dp)) {
+                            state.deleteSource(source)
+                            toDelete = null
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             },
             dismissButton = {
-                TextButton(onClick = { toDelete = null }) { Text("Annuler") }
+                Text(
+                    "Annuler",
+                    color = Cm.Cyan,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .focusRequester(cancelFocus)
+                        .focusProperties { right = deleteFocus }
+                        .onFocusChanged { cancelFocused = it.isFocused }
+                        .tvClickable(shape = RoundedCornerShape(10.dp)) { toDelete = null }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             },
         )
     }
@@ -247,9 +329,11 @@ private fun SourceCard(
     modifier: Modifier,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val shape = RoundedCornerShape(14.dp)
+    var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
@@ -275,11 +359,39 @@ private fun SourceCard(
             )
             Text(source.detail, color = Cm.TextMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onEdit) {
-            Icon(AppIcons.Edit, contentDescription = "Modifier", tint = Cm.TextMuted)
-        }
-        IconButton(onClick = onDelete) {
-            Icon(AppIcons.Delete, contentDescription = "Supprimer", tint = Cm.TextMuted)
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(AppIcons.MoreVert, contentDescription = "Actions", tint = Cm.TextMuted)
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Modifier la source", color = Cm.Cyan) },
+                    leadingIcon = { Icon(AppIcons.Edit, contentDescription = null, tint = Cm.Cyan) },
+                    onClick = {
+                        menuExpanded = false
+                        onEdit()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Tester la connexion", color = Cm.Text) },
+                    leadingIcon = { Icon(AppIcons.Refresh, contentDescription = null, tint = Cm.TextMuted) },
+                    onClick = {
+                        menuExpanded = false
+                        onTest()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Supprimer", color = Color(0xFFEF5350)) },
+                    leadingIcon = { Icon(AppIcons.Delete, contentDescription = null, tint = Color(0xFFEF5350)) },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    },
+                )
+            }
         }
     }
 }
